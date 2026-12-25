@@ -221,15 +221,17 @@ func PixelBird(class string) string {
 		"..bbbbb..",
 		"...bbb...",
 	}
-	return pixelSVG(rows, map[rune]string{'b': "#2b2118"}, class)
+	return pixelSVG(rows, map[rune]string{'b': "#18212b"}, class)
 }
 
 func PixelCross(class string) string {
 	rows := []string{
 		"....gg....",
 		"....gg....",
-		"gggggggggg",
-		"gggggggggg",
+		"..gggggg..",
+		"..gggggg..",
+		"....gg....",
+		"....gg....",
 		"....gg....",
 		"....gg....",
 	}

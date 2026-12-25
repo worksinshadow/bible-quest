@@ -34,7 +34,7 @@ func Header() string {
 			}),
 			elements.A(constellation.WebComponent{
 				Class:      "pixel-button header-cta",
-				Attributes: map[string]string{"href": "#games"},
+				Attributes: map[string]string{"href": "/#games"},
 				Text:       "Play now",
 			}),
 		},
