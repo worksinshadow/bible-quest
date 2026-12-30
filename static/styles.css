@@ -1896,3 +1896,70 @@ a {
   border: 0;
   border-top: 3px dashed var(--line);
 }
+
+/* Account profile scoreboard */
+
+.score-board {
+  margin-bottom: 0.5rem;
+}
+
+.score-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.score-card {
+  display: grid;
+  gap: 0.45rem;
+  padding: 1rem;
+  background: #fff8e8;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  text-align: center;
+}
+
+.score-card-value {
+  font-family: var(--pixel-font);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.score-card-label {
+  font-family: var(--pixel-font);
+  font-size: 0.5rem;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.score-heading {
+  margin-top: 1.5rem;
+}
+
+.score-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 2px dashed var(--line);
+  font-size: 0.92rem;
+}
+
+.score-row:last-child {
+  border-bottom: 0;
+}
+
+.score-row-label {
+  font-weight: 600;
+}
+
+.score-row-stats {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.score-loading {
+  padding: 0.4rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}

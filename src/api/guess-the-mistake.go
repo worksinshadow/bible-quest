@@ -341,6 +341,10 @@ func guessTheMistakeCheck(r *constellation.Request, w constellation.Response) {
 		}
 	}
 
+	if correct {
+		awardSolve(r, "guess-the-mistake", round.Difficulty, round.ID)
+	}
+
 	indices := append([]int(nil), round.Answers...)
 	if indices == nil {
 		indices = []int{}

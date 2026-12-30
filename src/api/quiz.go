@@ -174,6 +174,9 @@ func quizCheckHandler(r *constellation.Request, w constellation.Response) {
 
 	answerText := round.Choices[round.Answer]
 	correct := answer == normalizeAnswer(answerText)
+	if correct {
+		awardSolve(r, "quiz", round.Difficulty, round.ID)
+	}
 	message := "Not quite. The answer is " + answerText + " — " + round.Reference + "."
 	if correct {
 		message = "Correct! " + answerText + " — " + round.Reference + "."

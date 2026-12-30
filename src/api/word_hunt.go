@@ -395,6 +395,9 @@ func wordHuntCheckHandler(r *constellation.Request, w constellation.Response) {
 
 	total := len(puzzle.Words)
 	correct := len(found) == total
+	if correct {
+		awardSolve(r, "word-hunt", puzzle.Difficulty, puzzle.ID)
+	}
 	message := fmt.Sprintf("%d/%d found. Keep searching.", len(found), total)
 	if len(found) == 0 {
 		message = "No hidden names found yet. Try a name or book from the clues."

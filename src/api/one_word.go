@@ -184,6 +184,9 @@ func oneWordCheckHandler(r *constellation.Request, w constellation.Response) {
 			}
 		}
 	}
+	if correct {
+		awardSolve(r, "one-word", round.Difficulty, round.ID)
+	}
 
 	message := "Not quite. The answer is " + round.Answer + " — " + round.Reference + "."
 	if correct {

@@ -410,6 +410,9 @@ func crosswordCheckHandler(r *constellation.Request, w constellation.Response) {
 	}
 
 	correct := len(wrong) == 0
+	if correct {
+		awardSolve(r, "crossword", puzzle.Difficulty, puzzle.ID)
+	}
 	message := "Not yet. " + crosswordSquareCount(len(wrong)) + " need another look."
 	if filled == 0 {
 		message = "Fill in some letters before checking."

@@ -16,11 +16,60 @@ const accountScript = `(function () {
   var next = document.getElementById('account-new-password');
   var confirmField = document.getElementById('account-confirm-password');
   var feedback = document.getElementById('account-feedback');
+  var totalPoints = document.getElementById('account-total-points');
+  var totalSolved = document.getElementById('account-total-solved');
+  var difficultyRows = document.getElementById('account-scores-difficulty');
+  var gameRows = document.getElementById('account-scores-games');
   if (!signedOut || !signedIn || !username || !role || !signOut || !form || !current || !next || !confirmField || !feedback) return;
+  if (!totalPoints || !totalSolved || !difficultyRows || !gameRows) return;
 
   function setFeedback(message, state) {
     feedback.textContent = message;
     feedback.className = 'feedback' + (state ? ' ' + state : '');
+  }
+
+  function scoreRow(label, solved, points) {
+    var row = document.createElement('div');
+    row.className = 'score-row';
+    var name = document.createElement('span');
+    name.className = 'score-row-label';
+    name.textContent = label;
+    var stats = document.createElement('span');
+    stats.className = 'score-row-stats';
+    stats.textContent = solved + ' solved · ' + points + ' pts';
+    row.appendChild(name);
+    row.appendChild(stats);
+    return row;
+  }
+
+  function label(value) {
+    var text = String(value || '');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function loadScores() {
+    fetch('/api/account/scores', { cache: 'no-store' }).then(function (response) {
+      if (!response.ok) throw new Error('scores unavailable');
+      return response.json();
+    }).then(function (data) {
+      totalPoints.textContent = String(data.total_points || 0);
+      totalSolved.textContent = String(data.total_solved || 0);
+
+      difficultyRows.innerHTML = '';
+      (data.by_difficulty || []).forEach(function (row) {
+        difficultyRows.appendChild(scoreRow(label(row.difficulty), row.solved, row.points));
+      });
+
+      gameRows.innerHTML = '';
+      (data.by_game || []).forEach(function (row) {
+        gameRows.appendChild(scoreRow(row.name || label(row.game), row.solved, row.points));
+      });
+    }).catch(function () {
+      totalPoints.textContent = '—';
+      totalSolved.textContent = '—';
+      difficultyRows.innerHTML = '';
+      gameRows.innerHTML = '';
+    });
   }
 
   function showSignedIn(user) {
@@ -28,6 +77,7 @@ const accountScript = `(function () {
     role.textContent = user.role === 'admin' ? 'Admin' : 'Player';
     signedOut.hidden = true;
     signedIn.hidden = false;
+    loadScores();
   }
 
   fetch('/api/auth/me', { cache: 'no-store' }).then(function (response) {
@@ -147,6 +197,53 @@ func Account() string {
 										}),
 									},
 								}),
+								elements.Div(constellation.WebComponent{
+									Class: "score-board",
+									Children: []any{
+										elements.Div(constellation.WebComponent{
+											Class: "score-summary",
+											Children: []any{
+												elements.Div(constellation.WebComponent{
+													Class: "score-card",
+													Children: []any{
+														elements.Span(constellation.WebComponent{
+															Class:      "score-card-value",
+															Attributes: map[string]string{"id": "account-total-points"},
+															Text:       "—",
+														}),
+														elements.Span(constellation.WebComponent{Class: "score-card-label", Text: "Points"}),
+													},
+												}),
+												elements.Div(constellation.WebComponent{
+													Class: "score-card",
+													Children: []any{
+														elements.Span(constellation.WebComponent{
+															Class:      "score-card-value",
+															Attributes: map[string]string{"id": "account-total-solved"},
+															Text:       "—",
+														}),
+														elements.Span(constellation.WebComponent{Class: "score-card-label", Text: "Solved"}),
+													},
+												}),
+											},
+										}),
+										elements.H3(constellation.WebComponent{Class: "auth-heading score-heading", Text: "By difficulty"}),
+										elements.Div(constellation.WebComponent{
+											Attributes: map[string]string{"id": "account-scores-difficulty"},
+											Children: []any{
+												elements.Div(constellation.WebComponent{Class: "score-loading", Text: "Loading points..."}),
+											},
+										}),
+										elements.H3(constellation.WebComponent{Class: "auth-heading score-heading", Text: "By game"}),
+										elements.Div(constellation.WebComponent{
+											Attributes: map[string]string{"id": "account-scores-games"},
+											Children: []any{
+												elements.Div(constellation.WebComponent{Class: "score-loading", Text: "Loading points..."}),
+											},
+										}),
+									},
+								}),
+								elements.Hr(constellation.WebComponent{Class: "auth-divider"}),
 								elements.H2(constellation.WebComponent{Class: "auth-heading", Text: "Change password"}),
 								elements.Form(constellation.WebComponent{
 									Class:      "auth-form",

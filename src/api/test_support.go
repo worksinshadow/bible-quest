@@ -180,6 +180,10 @@ func ChangePasswordHandler(r *constellation.Request, w constellation.Response) {
 	changePasswordHandler(r, w)
 }
 
+func AccountScoresHandler(r *constellation.Request, w constellation.Response) {
+	accountScoresHandler(r, w)
+}
+
 func AdminAddQuizHandler(r *constellation.Request, w constellation.Response) {
 	adminAddQuizHandler(r, w)
 }

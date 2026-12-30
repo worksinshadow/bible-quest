@@ -84,6 +84,7 @@ func main() {
 	constellation.AddEndpoint(api.AuthLogout)
 	constellation.AddEndpoint(api.AuthMe)
 	constellation.AddEndpoint(api.ChangePassword)
+	constellation.AddEndpoint(api.AccountScores)
 	constellation.AddEndpoint(api.AdminAddQuiz)
 	constellation.AddEndpoint(api.AdminAddOneWord)
 	constellation.AddEndpoint(api.AdminAddPassage)

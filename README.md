@@ -23,6 +23,7 @@ SQL migrations in `migrations/` create the schema and seed the data; the app app
 - PostgreSQL database for accounts and all game data, with committed SQL migrations that run on startup
 - User accounts with salted PBKDF2-HMAC-SHA256 password hashes, session cookies, and a change-password flow that verifies the current password
 - Pixel-style pages for signing in (`/login`), registering (`/register`), and managing the account (`/account`)
+- Profile points: signed-in players earn points for the first solve of every challenge (easy 10, medium 20, hard 30), shown on the account page by game and by difficulty; repeat solves never pay twice
 - Admin endpoints to add new game data for every category (for example another crossword) without touching code
 - Server-rendered landing page with links to all seven games
 - Three difficulty levels shared by every game: easy, medium, and hard
@@ -137,6 +138,7 @@ go vet ./...
 | `POST` | `/api/auth/logout` | Sign out and clear the session cookie |
 | `GET` | `/api/auth/me` | The signed-in account |
 | `POST` | `/api/account/change-password` | Change the password after verifying the current one |
+| `GET` | `/api/account/scores` | The signed-in player's points by game and by difficulty |
 | `POST` | `/api/admin/games/quiz` | Add a quiz question (admin) |
 | `POST` | `/api/admin/games/one-word` | Add a One Word clue (admin) |
 | `POST` | `/api/admin/games/guess-the-mistake` | Add a passage (admin) |
@@ -298,6 +300,10 @@ The other categories accept the same style of payload:
 | `/api/admin/games/who-said` | `id`, `difficulty`, `line`, `choices[]`, `answer` (index), `reference` |
 | `/api/admin/games/crossword` | `id`, `difficulty`, `title`, `reference`, `size` (optional), `grid[][]`, `clues[{answer,clue,reference}]` |
 | `/api/admin/games/word-hunt` | `id`, `difficulty`, `title`, `size` (optional), `grid[][]`, `words[{answer,clue,reference}]` |
+
+### Points
+
+Every game's check endpoint awards points to signed-in players when a round is solved: 10 for easy, 20 for medium, and 30 for hard. Only the first solve of a challenge counts — the `solves` table keys rows by account, game, and item, so replaying a round can never farm points. Guests can play everything; points simply belong to accounts. The `/account` page reads the totals from `GET /api/account/scores` and shows them by game and by difficulty.
 
 ### Migrations
 

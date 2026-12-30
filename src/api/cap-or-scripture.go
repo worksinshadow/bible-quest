@@ -197,6 +197,9 @@ func capOrScriptureCheckHandler(r *constellation.Request, w constellation.Respon
 	if !correct && !round.Scripture && isCapAnswer(guess) {
 		correct = true
 	}
+	if correct {
+		awardSolve(r, "cap-or-scripture", round.Difficulty, round.ID)
+	}
 
 	kind := "cap"
 	reference := ""
