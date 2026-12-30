@@ -14,11 +14,16 @@ import (
 )
 
 func TestCrosswordData(t *testing.T) {
+	puzzles, err := requireStore(t).CrosswordPuzzles()
+	if err != nil {
+		t.Fatalf("load crosswords: %v", err)
+	}
+
 	counts := make(map[api.Difficulty]int)
 	seen := make(map[string]bool)
 	hasSpaceCell := false
 
-	for _, puzzle := range bible_lib.CrosswordPuzzles {
+	for _, puzzle := range puzzles {
 		counts[puzzle.Difficulty]++
 		if _, ok := api.ParseDifficulty(string(puzzle.Difficulty)); !ok {
 			t.Errorf("%s: unknown difficulty %q", puzzle.ID, puzzle.Difficulty)

@@ -8,6 +8,7 @@ import (
 
 	constellation "github.com/RyannKim327/constellation"
 	"github.com/RyannKim327/constellation/middleware"
+
 	bible_lib "bible-quest/src/lib"
 )
 
@@ -37,9 +38,12 @@ type oneWordRound struct {
 	Reference  string
 }
 
-func buildOneWordRounds(level difficulty) []oneWordRound {
+func (round oneWordRound) identifier() string { return round.ID }
+
+// oneWordRoundsFrom converts stored clues into rounds for one difficulty.
+func oneWordRoundsFrom(clues []bible_lib.OneWordClue, level difficulty) []oneWordRound {
 	rounds := make([]oneWordRound, 0)
-	for _, clue := range bible_lib.OneWordClues {
+	for _, clue := range clues {
 		if clue.Difficulty != level {
 			continue
 		}
@@ -58,23 +62,38 @@ func buildOneWordRounds(level difficulty) []oneWordRound {
 	return rounds
 }
 
-var oneWordByDifficulty = map[difficulty][]oneWordRound{
-	difficultyEasy:   buildOneWordRounds(difficultyEasy),
-	difficultyMedium: buildOneWordRounds(difficultyMedium),
-	difficultyHard:   buildOneWordRounds(difficultyHard),
+// oneWordRounds loads the stored clues for one difficulty.
+func oneWordRounds(level difficulty) ([]oneWordRound, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	clues, err := s.OneWordClues()
+	if err != nil {
+		return nil, err
+	}
+	return oneWordRoundsFrom(clues, level), nil
 }
 
-var oneWordByID = func() map[string]oneWordRound {
-	index := make(map[string]oneWordRound)
-	for level, set := range oneWordByDifficulty {
-		for _, round := range set {
-			index[roundKey(level, round.ID)] = round
+// oneWordRoundByKey finds one stored round by its "difficulty/id" key.
+func oneWordRoundByKey(key string) (oneWordRound, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return oneWordRound{}, false
+	}
+
+	rounds, err := oneWordRounds(level)
+	if err != nil {
+		return oneWordRound{}, false
+	}
+	for _, round := range rounds {
+		if round.ID == id {
+			return round, true
 		}
 	}
-	return index
-}()
-
-var oneWordDecks = newDifficultyDecks(oneWordByDifficulty)
+	return oneWordRound{}, false
+}
 
 func normalizeAnswer(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
@@ -94,14 +113,20 @@ func oneWordRoundHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := oneWordDecks.next(level)
-	if !ok {
+	rounds, err := oneWordRounds(level)
+	if err != nil {
+		sendDatabaseError(w, "One Word is unreachable right now. Try again soon.")
+		return
+	}
+	if len(rounds) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
 			"message": "There are no clues for that difficulty yet.",
 		})
 		return
 	}
+
+	round := rounds[pickRound("one-word", level, rounds)]
 
 	middleware.SendApi(w, map[string]any{
 		"id":         roundKey(round.Difficulty, round.ID),
@@ -130,7 +155,7 @@ func oneWordCheckHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := oneWordByID[payload.ID]
+	round, ok := oneWordRoundByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{

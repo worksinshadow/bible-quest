@@ -6,44 +6,53 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	constellation "github.com/RyannKim327/constellation"
 	"bible-quest/src/api"
-	bible_lib "bible-quest/src/lib"
+	constellation "github.com/RyannKim327/constellation"
 )
 
 func TestCharacterRosterHasAtLeastTwentyGuides(t *testing.T) {
-	if len(bible_lib.Characters) < 20 {
-		t.Fatalf("character roster has %d guides, want at least 20", len(bible_lib.Characters))
+	s := requireStore(t)
+
+	characters, err := s.Characters()
+	if err != nil {
+		t.Fatalf("load characters: %v", err)
+	}
+	if len(characters) < 20 {
+		t.Fatalf("character roster has %d guides, want at least 20", len(characters))
 	}
 
-	seen := make(map[string]bool, len(bible_lib.Characters))
-	for _, character := range bible_lib.Characters {
+	pooled := make(map[string]bool)
+	for _, level := range api.Difficulties {
+		pool, err := s.CharacterPool(level)
+		if err != nil {
+			t.Fatalf("load %s character pool: %v", level, err)
+		}
+		for _, character := range pool {
+			pooled[character.Key] = true
+		}
+	}
+
+	seen := make(map[string]bool, len(characters))
+	for _, character := range characters {
 		if seen[character.Key] {
 			t.Errorf("duplicate character key %q", character.Key)
 		}
 		seen[character.Key] = true
 
-		inPool := false
-		for _, pool := range bible_lib.CharacterPools {
-			for _, pooled := range pool {
-				if pooled.Key == character.Key {
-					inPool = true
-					break
-				}
-			}
-			if inPool {
-				break
-			}
-		}
-		if !inPool {
+		if !pooled[character.Key] {
 			t.Errorf("character %q is not in any difficulty pool", character.Key)
 		}
 	}
 }
 
 func TestNextCharacterUsesDifficultyPools(t *testing.T) {
+	s := requireStore(t)
+
 	for _, level := range api.Difficulties {
-		pool := bible_lib.CharacterPools[level]
+		pool, err := s.CharacterPool(level)
+		if err != nil {
+			t.Fatalf("load %s character pool: %v", level, err)
+		}
 		if len(pool) == 0 {
 			t.Fatalf("difficulty %s has no characters", level)
 		}

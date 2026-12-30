@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"net/http"
 	"strings"
@@ -50,6 +51,8 @@ type wordHuntPuzzle struct {
 	Grid       [][]string
 	Words      []wordHuntWord
 }
+
+func (puzzle wordHuntPuzzle) identifier() string { return puzzle.ID }
 
 func wordHuntAnswerKey(value string) string {
 	var key strings.Builder
@@ -205,38 +208,68 @@ func findWordInGrid(grid [][]string, answer string) ([][2]int, error) {
 	return found, nil
 }
 
-func buildWordHuntPuzzles(level difficulty) []wordHuntPuzzle {
-	puzzles := make([]wordHuntPuzzle, 0)
-	for _, definition := range bible_lib.WordHuntPuzzles {
+// wordHuntPuzzlesBuilt loads the stored word-hunt definitions for one
+// difficulty and validates each grid. Blank cells are filled with random
+// letters, which can in rare cases place an answer word a second time; the
+// build is retried a few times before the definition is logged and skipped so
+// one broken row cannot take the whole game down. The admin endpoint runs the
+// same validation before it inserts new data.
+func wordHuntPuzzlesBuilt(level difficulty) ([]wordHuntPuzzle, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	definitions, err := s.WordHuntPuzzles()
+	if err != nil {
+		return nil, err
+	}
+
+	puzzles := make([]wordHuntPuzzle, 0, len(definitions))
+	for _, definition := range definitions {
 		if definition.Difficulty != level {
 			continue
 		}
-		puzzle, err := buildWordHunt(definition)
-		if err != nil {
-			panic("word hunt " + definition.ID + ": " + err.Error())
+
+		var puzzle wordHuntPuzzle
+		var buildErr error
+		for attempt := 0; attempt < 3; attempt++ {
+			puzzle, buildErr = buildWordHunt(definition)
+			if buildErr == nil {
+				break
+			}
+			if !strings.Contains(buildErr.Error(), "appears more than once") {
+				// A real data problem; retrying will not fix it.
+				break
+			}
+		}
+		if buildErr != nil {
+			log.Printf("word hunt %s skipped: %v", definition.ID, buildErr)
+			continue
 		}
 		puzzles = append(puzzles, puzzle)
 	}
-	return puzzles
+	return puzzles, nil
 }
 
-var wordHuntByDifficulty = map[difficulty][]wordHuntPuzzle{
-	difficultyEasy:   buildWordHuntPuzzles(difficultyEasy),
-	difficultyMedium: buildWordHuntPuzzles(difficultyMedium),
-	difficultyHard:   buildWordHuntPuzzles(difficultyHard),
-}
+// wordHuntPuzzleByKey finds one stored puzzle by its "difficulty/id" key.
+func wordHuntPuzzleByKey(key string) (wordHuntPuzzle, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return wordHuntPuzzle{}, false
+	}
 
-var wordHuntByID = func() map[string]wordHuntPuzzle {
-	index := make(map[string]wordHuntPuzzle)
-	for level, set := range wordHuntByDifficulty {
-		for _, puzzle := range set {
-			index[roundKey(level, puzzle.ID)] = puzzle
+	puzzles, err := wordHuntPuzzlesBuilt(level)
+	if err != nil {
+		return wordHuntPuzzle{}, false
+	}
+	for _, puzzle := range puzzles {
+		if puzzle.ID == id {
+			return puzzle, true
 		}
 	}
-	return index
-}()
-
-var wordHuntDecks = newDifficultyDecks(wordHuntByDifficulty)
+	return wordHuntPuzzle{}, false
+}
 
 func wordHuntRoundHandler(r *constellation.Request, w constellation.Response) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -250,14 +283,20 @@ func wordHuntRoundHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	puzzle, ok := wordHuntDecks.next(level)
-	if !ok {
+	puzzles, err := wordHuntPuzzlesBuilt(level)
+	if err != nil {
+		sendDatabaseError(w, "The word hunt is unreachable right now. Try again soon.")
+		return
+	}
+	if len(puzzles) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
 			"message": "There are no word hunts for that difficulty yet.",
 		})
 		return
 	}
+
+	puzzle := puzzles[pickRound("word-hunt", level, puzzles)]
 
 	words := make([]map[string]any, 0, len(puzzle.Words))
 	for _, word := range puzzle.Words {
@@ -299,7 +338,7 @@ func wordHuntCheckHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	puzzle, ok := wordHuntByID[payload.ID]
+	puzzle, ok := wordHuntPuzzleByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{

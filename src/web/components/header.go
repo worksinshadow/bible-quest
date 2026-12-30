@@ -30,6 +30,7 @@ func Header() string {
 					elements.A(constellation.WebComponent{Class: "nav-link", Attributes: map[string]string{"href": "/#games"}, Text: "Games"}),
 					elements.A(constellation.WebComponent{Class: "nav-link", Attributes: map[string]string{"href": "/#characters"}, Text: "Characters"}),
 					elements.A(constellation.WebComponent{Class: "nav-link", Attributes: map[string]string{"href": "/#how-it-works"}, Text: "How it works"}),
+					elements.A(constellation.WebComponent{Class: "nav-link", Attributes: map[string]string{"href": "/account"}, Text: "Account"}),
 				},
 			}),
 			elements.A(constellation.WebComponent{

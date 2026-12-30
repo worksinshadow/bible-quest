@@ -20,7 +20,12 @@ func TestPassageTextsArePresent(t *testing.T) {
 		}
 	}
 
-	for _, passage := range bible_lib.Passages {
+	passages, err := requireStore(t).Passages()
+	if err != nil {
+		t.Fatalf("load passages: %v", err)
+	}
+
+	for _, passage := range passages {
 		for _, level := range []bible_lib.Difficulty{bible_lib.Easy, bible_lib.Medium, bible_lib.Hard} {
 			text, ok := passage.Texts[level]
 			if !ok {

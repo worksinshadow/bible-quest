@@ -1,7 +1,6 @@
 package api
 
 import (
-	bible_lib "bible-quest/src/lib"
 	"encoding/json"
 	"math/rand/v2"
 	"net/http"
@@ -9,6 +8,8 @@ import (
 	"github.com/RyannKim327/constellation/middleware"
 
 	constellation "github.com/RyannKim327/constellation"
+
+	bible_lib "bible-quest/src/lib"
 )
 
 const capAnswer = "Non-scripture"
@@ -40,9 +41,12 @@ type capOrScriptureRound struct {
 	Explanation string
 }
 
-func buildCapOrScriptureRounds(level difficulty) []capOrScriptureRound {
+func (round capOrScriptureRound) identifier() string { return round.ID }
+
+// capOrScriptureRoundsFrom converts stored items into rounds for one difficulty.
+func capOrScriptureRoundsFrom(items []bible_lib.CapOrScriptureItem, level difficulty) []capOrScriptureRound {
 	rounds := make([]capOrScriptureRound, 0)
-	for _, item := range bible_lib.CapOrScriptureItems {
+	for _, item := range items {
 		if item.Difficulty != level {
 			continue
 		}
@@ -68,23 +72,38 @@ func buildCapOrScriptureRounds(level difficulty) []capOrScriptureRound {
 	return rounds
 }
 
-var capOrScriptureByDifficulty = map[difficulty][]capOrScriptureRound{
-	difficultyEasy:   buildCapOrScriptureRounds(difficultyEasy),
-	difficultyMedium: buildCapOrScriptureRounds(difficultyMedium),
-	difficultyHard:   buildCapOrScriptureRounds(difficultyHard),
+// capOrScriptureRounds loads the stored items for one difficulty.
+func capOrScriptureRounds(level difficulty) ([]capOrScriptureRound, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := s.CapOrScriptureItems()
+	if err != nil {
+		return nil, err
+	}
+	return capOrScriptureRoundsFrom(items, level), nil
 }
 
-var capOrScriptureByID = func() map[string]capOrScriptureRound {
-	index := make(map[string]capOrScriptureRound)
-	for level, set := range capOrScriptureByDifficulty {
-		for _, round := range set {
-			index[roundKey(level, round.ID)] = round
+// capOrScriptureRoundByKey finds one stored round by its "difficulty/id" key.
+func capOrScriptureRoundByKey(key string) (capOrScriptureRound, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return capOrScriptureRound{}, false
+	}
+
+	rounds, err := capOrScriptureRounds(level)
+	if err != nil {
+		return capOrScriptureRound{}, false
+	}
+	for _, round := range rounds {
+		if round.ID == id {
+			return round, true
 		}
 	}
-	return index
-}()
-
-var capOrScriptureDecks = newDifficultyDecks(capOrScriptureByDifficulty)
+	return capOrScriptureRound{}, false
+}
 
 func capOrScriptureRoundHandler(r *constellation.Request, w constellation.Response) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -98,14 +117,20 @@ func capOrScriptureRoundHandler(r *constellation.Request, w constellation.Respon
 		return
 	}
 
-	round, ok := capOrScriptureDecks.next(level)
-	if !ok {
+	rounds, err := capOrScriptureRounds(level)
+	if err != nil {
+		sendDatabaseError(w, "Cap or Scripture is unreachable right now. Try again soon.")
+		return
+	}
+	if len(rounds) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
 			"message": "There are no passages for that difficulty yet.",
 		})
 		return
 	}
+
+	round := rounds[pickRound("cap-or-scripture", level, rounds)]
 
 	choices := append([]string(nil), round.Choices...)
 	rand.Shuffle(len(choices), func(i, j int) {
@@ -148,7 +173,7 @@ func capOrScriptureCheckHandler(r *constellation.Request, w constellation.Respon
 		return
 	}
 
-	round, ok := capOrScriptureByID[payload.ID]
+	round, ok := capOrScriptureRoundByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{

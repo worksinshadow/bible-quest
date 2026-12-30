@@ -1,8 +1,8 @@
 package web
 
 import (
-	constellation "github.com/RyannKim327/constellation"
 	web_components "bible-quest/src/web/components"
+	constellation "github.com/RyannKim327/constellation"
 )
 
 var CapOrScripture = constellation.Endpoint{

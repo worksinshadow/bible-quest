@@ -1797,3 +1797,102 @@ a {
     animation: none;
   }
 }
+
+/* Accounts: login, register, and account pages */
+
+.auth-panel {
+  max-width: 26rem;
+  margin-top: 2.5rem;
+  padding: 2rem;
+  background: var(--paper);
+  border: 4px solid var(--ink);
+  box-shadow: 10px 10px 0 var(--ink);
+}
+
+.auth-form {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.auth-field {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.auth-label {
+  font-family: var(--pixel-font);
+  font-size: 0.6rem;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.auth-input {
+  width: 100%;
+  padding: 0.9rem 1rem;
+  background: #fff;
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  color: var(--ink);
+  font-family: var(--body-font);
+  font-size: 1rem;
+}
+
+.auth-input:focus {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.auth-actions {
+  margin-top: 0.4rem;
+}
+
+.auth-note {
+  max-width: 26rem;
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.7;
+}
+
+.auth-note a {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.auth-user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1.5rem;
+}
+
+.auth-username {
+  font-family: var(--pixel-font);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+
+.auth-role {
+  display: inline-block;
+  padding: 0.3rem 0.7rem;
+  background: var(--gold);
+  border: 3px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  font-family: var(--pixel-font);
+  font-size: 0.55rem;
+  text-transform: uppercase;
+}
+
+.auth-heading {
+  margin: 0 0 1rem;
+  font-family: var(--pixel-font);
+  font-size: 0.7rem;
+  line-height: 1.7;
+}
+
+.auth-divider {
+  margin: 1.75rem 0;
+  border: 0;
+  border-top: 3px dashed var(--line);
+}

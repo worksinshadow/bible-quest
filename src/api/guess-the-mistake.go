@@ -3,15 +3,14 @@ package api
 import (
 	"encoding/json"
 	"maps"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"unicode"
 
 	constellation "github.com/RyannKim327/constellation"
 	"github.com/RyannKim327/constellation/middleware"
+
 	bible_lib "bible-quest/src/lib"
 )
 
@@ -45,6 +44,8 @@ type gameRound struct {
 	Answers    []int
 	Fixes      []wordFix
 }
+
+func (round gameRound) identifier() string { return round.ID }
 
 type mistakeMatch struct {
 	start   int
@@ -168,11 +169,8 @@ func buildRound(item bible_lib.Passage, level difficulty) gameRound {
 	return round
 }
 
-func buildRounds(level difficulty) []gameRound {
-	return buildRoundsFrom(bible_lib.Passages, level)
-}
-
-func buildRoundsFrom(passages []bible_lib.Passage, level difficulty) []gameRound {
+// mistakeRoundsFrom converts stored passages into rounds for one difficulty.
+func mistakeRoundsFrom(passages []bible_lib.Passage, level difficulty) []gameRound {
 	rounds := make([]gameRound, 0, len(passages))
 	for _, item := range passages {
 		rounds = append(rounds, buildRound(item, level))
@@ -180,80 +178,37 @@ func buildRoundsFrom(passages []bible_lib.Passage, level difficulty) []gameRound
 	return rounds
 }
 
-var roundsByDifficulty = map[difficulty][]gameRound{
-	difficultyEasy:   buildRounds(difficultyEasy),
-	difficultyMedium: buildRounds(difficultyMedium),
-	difficultyHard:   buildRounds(difficultyHard),
+// mistakeRounds loads the stored passages for one difficulty.
+func mistakeRounds(level difficulty) ([]gameRound, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	passages, err := s.Passages()
+	if err != nil {
+		return nil, err
+	}
+	return mistakeRoundsFrom(passages, level), nil
 }
 
-var roundsByID = func() map[string]gameRound {
-	index := make(map[string]gameRound)
-	for level, set := range roundsByDifficulty {
-		for _, round := range set {
-			index[roundKey(level, round.ID)] = round
+// mistakeRoundByKey finds one stored round by its "difficulty/id" key.
+func mistakeRoundByKey(key string) (gameRound, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return gameRound{}, false
+	}
+
+	rounds, err := mistakeRounds(level)
+	if err != nil {
+		return gameRound{}, false
+	}
+	for _, round := range rounds {
+		if round.ID == id {
+			return round, true
 		}
 	}
-	return index
-}()
-
-type roundDeck struct {
-	mu        sync.Mutex
-	rounds    []gameRound
-	remaining []int
-	last      int
-}
-
-func newRoundDeck(rounds []gameRound) *roundDeck {
-	deck := &roundDeck{rounds: rounds, last: -1}
-	deck.refill()
-	return deck
-}
-
-func (deck *roundDeck) refill() {
-	deck.remaining = make([]int, 0, len(deck.rounds))
-	for i := range deck.rounds {
-		deck.remaining = append(deck.remaining, i)
-	}
-	rand.Shuffle(len(deck.remaining), func(i, j int) {
-		deck.remaining[i], deck.remaining[j] = deck.remaining[j], deck.remaining[i]
-	})
-
-	top := len(deck.remaining) - 1
-	if len(deck.remaining) > 1 && deck.remaining[top] == deck.last {
-		deck.remaining[0], deck.remaining[top] = deck.remaining[top], deck.remaining[0]
-	}
-}
-
-func (deck *roundDeck) next() gameRound {
-	deck.mu.Lock()
-	defer deck.mu.Unlock()
-
-	if len(deck.remaining) == 0 {
-		deck.refill()
-	}
-
-	top := len(deck.remaining) - 1
-	position := deck.remaining[top]
-	deck.remaining = deck.remaining[:top]
-	deck.last = position
-	return deck.rounds[position]
-}
-
-var decks = struct {
-	mu           sync.Mutex
-	byDifficulty map[difficulty]*roundDeck
-}{byDifficulty: make(map[difficulty]*roundDeck)}
-
-func nextRound(level difficulty) gameRound {
-	decks.mu.Lock()
-	deck, ok := decks.byDifficulty[level]
-	if !ok {
-		deck = newRoundDeck(roundsByDifficulty[level])
-		decks.byDifficulty[level] = deck
-	}
-	decks.mu.Unlock()
-
-	return deck.next()
+	return gameRound{}, false
 }
 
 func guessTheMistakePassage(r *constellation.Request, w constellation.Response) {
@@ -268,7 +223,21 @@ func guessTheMistakePassage(r *constellation.Request, w constellation.Response) 
 		return
 	}
 
-	round := nextRound(level)
+	rounds, err := mistakeRounds(level)
+	if err != nil {
+		sendDatabaseError(w, "Guess the Mistake is unreachable right now. Try again soon.")
+		return
+	}
+	if len(rounds) == 0 {
+		w.WriteHeader(http.StatusNotFound)
+		middleware.SendApi(w, map[string]any{
+			"message": "There are no passages for that difficulty yet.",
+		})
+		return
+	}
+
+	round := rounds[pickRound("guess-the-mistake", level, rounds)]
+
 	middleware.SendApi(w, map[string]any{
 		"id":         roundKey(round.Difficulty, round.ID),
 		"difficulty": string(round.Difficulty),
@@ -316,7 +285,7 @@ func guessTheMistakeCheck(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := roundsByID[payload.ID]
+	round, ok := mistakeRoundByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{

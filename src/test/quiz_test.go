@@ -8,16 +8,20 @@ import (
 	"strings"
 	"testing"
 
-	constellation "github.com/RyannKim327/constellation"
 	"bible-quest/src/api"
-	bible_lib "bible-quest/src/lib"
+	constellation "github.com/RyannKim327/constellation"
 )
 
 func TestQuizData(t *testing.T) {
+	questions, err := requireStore(t).QuizQuestions()
+	if err != nil {
+		t.Fatalf("load quiz questions: %v", err)
+	}
+
 	counts := make(map[api.Difficulty]int)
 	seen := make(map[string]bool)
 
-	for _, question := range bible_lib.QuizQuestions {
+	for _, question := range questions {
 		counts[question.Difficulty]++
 		if _, ok := api.ParseDifficulty(string(question.Difficulty)); !ok {
 			t.Errorf("%s: unknown difficulty %q", question.ID, question.Difficulty)

@@ -5,6 +5,8 @@ import (
 	"sync"
 
 	bible_lib "bible-quest/src/lib"
+
+	"bible-quest/src/store"
 )
 
 type characterNote struct {
@@ -19,12 +21,20 @@ var characterState = struct {
 	last map[difficulty]string
 }{last: make(map[difficulty]string)}
 
+// nextCharacter picks a random guide from the stored difficulty pool, avoiding
+// the guide shown in the previous round. It returns an empty note when the
+// database is unreachable or the pool is empty.
 func nextCharacter(level difficulty) characterNote {
 	characterState.mu.Lock()
 	defer characterState.mu.Unlock()
 
-	pool := bible_lib.CharacterPools[bible_lib.Difficulty(level)]
-	if len(pool) == 0 {
+	s := store.Default()
+	if s == nil {
+		return characterNote{}
+	}
+
+	pool, err := s.CharacterPool(bible_lib.Difficulty(level))
+	if err != nil || len(pool) == 0 {
 		return characterNote{}
 	}
 

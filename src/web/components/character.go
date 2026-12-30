@@ -5,17 +5,26 @@ import (
 
 	constellation "github.com/RyannKim327/constellation"
 	"github.com/RyannKim327/constellation/elements"
-	bible_lib "bible-quest/src/lib"
+
+	"bible-quest/src/store"
 )
 
 func characterGuideIntro(prefix string) []any {
 	var templates strings.Builder
 	templates.WriteString(`<div id="` + prefix + `-character-templates" hidden>`)
-	for _, character := range bible_lib.Characters {
-		templates.WriteString(`<template data-character-key="` + character.Key + `">`)
-		templates.WriteString(CharacterSprite(character.Key, "sprite sprite-guide"))
-		templates.WriteString(`</template>`)
+
+	// The guide roster lives in the database; pages render whatever guides are
+	// stored and simply show no templates when the database is unreachable.
+	if s := store.Default(); s != nil {
+		if characters, err := s.Characters(); err == nil {
+			for _, character := range characters {
+				templates.WriteString(`<template data-character-key="` + character.Key + `">`)
+				templates.WriteString(CharacterSprite(character.Key, "sprite sprite-guide"))
+				templates.WriteString(`</template>`)
+			}
+		}
 	}
+
 	templates.WriteString(`</div>`)
 
 	return []any{

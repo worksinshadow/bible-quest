@@ -2,6 +2,7 @@ package api
 
 import (
 	bible_lib "bible-quest/src/lib"
+
 	constellation "github.com/RyannKim327/constellation"
 )
 
@@ -40,8 +41,7 @@ func QuizCheckHandler(r *constellation.Request, w constellation.Response) {
 type QuizRoundData = quizRound
 
 func QuizRoundByID(id string) (QuizRoundData, bool) {
-	round, ok := quizByID[id]
-	return round, ok
+	return quizRoundByKey(id)
 }
 
 type ShuffledDeck[T any] struct {
@@ -71,8 +71,7 @@ func OneWordCheckHandler(r *constellation.Request, w constellation.Response) {
 type OneWordRoundData = oneWordRound
 
 func OneWordRoundByID(id string) (OneWordRoundData, bool) {
-	round, ok := oneWordByID[id]
-	return round, ok
+	return oneWordRoundByKey(id)
 }
 
 func GuessTheMistakePassageHandler(r *constellation.Request, w constellation.Response) {
@@ -87,7 +86,7 @@ func BuildRound(item bible_lib.Passage, level Difficulty) GameRound {
 }
 
 func BuildRounds(passages []bible_lib.Passage, level Difficulty) []GameRound {
-	return buildRoundsFrom(passages, level)
+	return mistakeRoundsFrom(passages, level)
 }
 
 const CapAnswer = capAnswer
@@ -104,12 +103,15 @@ func CapOrScriptureCheckHandler(r *constellation.Request, w constellation.Respon
 }
 
 func CapOrScriptureRounds(level Difficulty) []CapOrScriptureRoundData {
-	return capOrScriptureByDifficulty[level]
+	rounds, err := capOrScriptureRounds(level)
+	if err != nil {
+		return nil
+	}
+	return rounds
 }
 
 func CapOrScriptureRoundByID(id string) (CapOrScriptureRoundData, bool) {
-	round, ok := capOrScriptureByID[id]
-	return round, ok
+	return capOrScriptureRoundByKey(id)
 }
 
 func CrosswordRoundHandler(r *constellation.Request, w constellation.Response) {
@@ -124,12 +126,15 @@ type CrosswordPuzzleData = crosswordPuzzle
 type CrosswordRunData = crosswordRun
 
 func CrosswordPuzzlesFor(level Difficulty) []CrosswordPuzzleData {
-	return crosswordByDifficulty[level]
+	puzzles, err := crosswordPuzzlesBuilt(level)
+	if err != nil {
+		return nil
+	}
+	return puzzles
 }
 
 func CrosswordPuzzleByID(id string) (CrosswordPuzzleData, bool) {
-	puzzle, ok := crosswordByID[id]
-	return puzzle, ok
+	return crosswordPuzzleByKey(id)
 }
 
 func WordHuntRoundHandler(r *constellation.Request, w constellation.Response) {
@@ -144,10 +149,61 @@ type WordHuntPuzzleData = wordHuntPuzzle
 type WordHuntWordData = wordHuntWord
 
 func WordHuntPuzzlesFor(level Difficulty) []WordHuntPuzzleData {
-	return wordHuntByDifficulty[level]
+	puzzles, err := wordHuntPuzzlesBuilt(level)
+	if err != nil {
+		return nil
+	}
+	return puzzles
 }
 
 func WordHuntPuzzleByID(id string) (WordHuntPuzzleData, bool) {
-	puzzle, ok := wordHuntByID[id]
-	return puzzle, ok
+	return wordHuntPuzzleByKey(id)
+}
+
+func AuthRegisterHandler(r *constellation.Request, w constellation.Response) {
+	authRegisterHandler(r, w)
+}
+
+func AuthLoginHandler(r *constellation.Request, w constellation.Response) {
+	authLoginHandler(r, w)
+}
+
+func AuthLogoutHandler(r *constellation.Request, w constellation.Response) {
+	authLogoutHandler(r, w)
+}
+
+func AuthMeHandler(r *constellation.Request, w constellation.Response) {
+	authMeHandler(r, w)
+}
+
+func ChangePasswordHandler(r *constellation.Request, w constellation.Response) {
+	changePasswordHandler(r, w)
+}
+
+func AdminAddQuizHandler(r *constellation.Request, w constellation.Response) {
+	adminAddQuizHandler(r, w)
+}
+
+func AdminAddOneWordHandler(r *constellation.Request, w constellation.Response) {
+	adminAddOneWordHandler(r, w)
+}
+
+func AdminAddPassageHandler(r *constellation.Request, w constellation.Response) {
+	adminAddPassageHandler(r, w)
+}
+
+func AdminAddCapOrScriptureHandler(r *constellation.Request, w constellation.Response) {
+	adminAddCapOrScriptureHandler(r, w)
+}
+
+func AdminAddWhoSaidHandler(r *constellation.Request, w constellation.Response) {
+	adminAddWhoSaidHandler(r, w)
+}
+
+func AdminAddCrosswordHandler(r *constellation.Request, w constellation.Response) {
+	adminAddCrosswordHandler(r, w)
+}
+
+func AdminAddWordHuntHandler(r *constellation.Request, w constellation.Response) {
+	adminAddWordHuntHandler(r, w)
 }

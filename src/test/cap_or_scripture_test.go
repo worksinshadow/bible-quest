@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	constellation "github.com/RyannKim327/constellation"
 	"bible-quest/src/api"
 	bible_lib "bible-quest/src/lib"
 	web_components "bible-quest/src/web/components"
+	constellation "github.com/RyannKim327/constellation"
 )
 
 type capOrScriptureRoundResponse struct {
@@ -32,11 +32,15 @@ type capOrScriptureCheckResponse struct {
 }
 
 func TestCapOrScriptureData(t *testing.T) {
-	if len(bible_lib.CapOrScriptureItems) < 18 {
-		t.Fatalf("Cap or Scripture has %d rounds, want at least 18", len(bible_lib.CapOrScriptureItems))
+	items, err := requireStore(t).CapOrScriptureItems()
+	if err != nil {
+		t.Fatalf("load Cap or Scripture items: %v", err)
+	}
+	if len(items) < 18 {
+		t.Fatalf("Cap or Scripture has %d rounds, want at least 18", len(items))
 	}
 
-	keys := make(map[string]bool, len(bible_lib.CapOrScriptureItems))
+	keys := make(map[string]bool, len(items))
 	for _, level := range api.Difficulties {
 		set := api.CapOrScriptureRounds(level)
 		if len(set) < 4 {
@@ -128,8 +132,13 @@ func TestCapOrScriptureScriptDeclaresElementsBeforeGuard(t *testing.T) {
 }
 
 func TestCapIDsUseReferenceSlugs(t *testing.T) {
+	items, err := requireStore(t).CapOrScriptureItems()
+	if err != nil {
+		t.Fatalf("load Cap or Scripture items: %v", err)
+	}
+
 	pattern := regexp.MustCompile(`-[1-9][0-9]*-[0-9]+(?:-|$)`)
-	for _, item := range bible_lib.CapOrScriptureItems {
+	for _, item := range items {
 		if item.Scripture {
 			continue
 		}
@@ -145,12 +154,23 @@ func TestCapIDsUseReferenceSlugs(t *testing.T) {
 }
 
 func TestCapOrScriptureScriptureUsesPassageText(t *testing.T) {
-	passageTexts := make(map[string]bible_lib.PassageTexts, len(bible_lib.Passages))
-	for _, passage := range bible_lib.Passages {
+	s := requireStore(t)
+
+	passages, err := s.Passages()
+	if err != nil {
+		t.Fatalf("load passages: %v", err)
+	}
+	items, err := s.CapOrScriptureItems()
+	if err != nil {
+		t.Fatalf("load Cap or Scripture items: %v", err)
+	}
+
+	passageTexts := make(map[string]bible_lib.PassageTexts, len(passages))
+	for _, passage := range passages {
 		passageTexts[passage.Reference] = passage.Texts
 	}
 
-	for _, item := range bible_lib.CapOrScriptureItems {
+	for _, item := range items {
 		if !item.Scripture {
 			continue
 		}

@@ -12,12 +12,18 @@ It includes a landing page and seven games with difficulty levels:
 - **Word Hunt** — find Bible names and words hidden in a grid of letters.
 
 It is built on [Constellation](https://github.com/RyannKim327/constellation), a Go framework for web applications.
-The framework code is included under `lib/`, and the app has no third-party Go module dependencies.
 Pages are rendered on the server with Constellation's HTML component helper, styles are embedded into the binary at build time, and the browser game uses vanilla JavaScript.
 Tailwind CSS is loaded from a CDN at runtime by the page template.
 
+Game data (questions, passages, puzzles, and the character guide) and user accounts live in a PostgreSQL database.
+SQL migrations in `migrations/` create the schema and seed the data; the app applies any pending migrations automatically when it starts, so contributors only need to pull the folder and run the app.
+
 ## Features
 
+- PostgreSQL database for accounts and all game data, with committed SQL migrations that run on startup
+- User accounts with salted PBKDF2-HMAC-SHA256 password hashes, session cookies, and a change-password flow that verifies the current password
+- Pixel-style pages for signing in (`/login`), registering (`/register`), and managing the account (`/account`)
+- Admin endpoints to add new game data for every category (for example another crossword) without touching code
 - Server-rendered landing page with links to all seven games
 - Three difficulty levels shared by every game: easy, medium, and hard
 - A randomized Bible character guide in every game whose side notes point back to the verse
@@ -33,7 +39,7 @@ Tailwind CSS is loaded from a CDN at runtime by the page template.
 - Word Hunt grids sized by difficulty (8x8, 10x10, and 12x12) with hidden Bible names and words, clue lengths, drag-to-select checking, a found-words counter, and a reveal option
 - Word Hunt words can run across, down, or diagonally, and can be hidden forward or backward; selections are accepted in either direction and progress shows as `found / total` (for example, `2 / 10 found`)
 - Scripture text sourced from BibleGateway: [NIV](https://www.biblegateway.com/passage/?search=John+3%3A16%3BGenesis+1%3A1%3BPsalm+23%3A1%3BProverbs+3%3A5%3BLuke+6%3A31%3BPhilippians+4%3A13%3BRomans+8%3A28%3BJoshua+1%3A8%3B1+John+4%3A8&version=NIV), [NLT](https://www.biblegateway.com/passage/?search=John+3%3A16%3BGenesis+1%3A1%3BPsalm+23%3A1%3BProverbs+3%3A5%3BLuke+6%3A31%3BPhilippians+4%3A13%3BRomans+8%3A28%3BJoshua+1%3A8%3B1+John+4%3A8&version=NLT), [KJV](https://www.biblegateway.com/passage/?search=John+3%3A16%3BGenesis+1%3A1%3BPsalm+23%3A1%3BProverbs+3%3A5%3BLuke+6%3A31%3BPhilippians+4%3A13%3BRomans+8%3A28%3BJoshua+1%3A8%3B1+John+1%3A1%3B1+John+4%3A8%3BJohn+11%3A35%3B1+Corinthians+13%3A4%3BProverbs+27%3A17%3BPsalm+119%3A105&version=KJV)
-- Shuffled decks that avoid repeating a round back-to-back
+- Randomized rounds that avoid repeating the same round back-to-back
 - Multi-word mistake detection and phrase corrections
 - Immediate feedback and scoring in the browser
 - Custom 404 and 403 pages
@@ -42,17 +48,28 @@ Tailwind CSS is loaded from a CDN at runtime by the page template.
 ## Requirements
 
 - Go 1.27.0 or newer
+- A PostgreSQL database (for example a free [Aiven](https://aiven.io) instance)
 - A modern browser with JavaScript enabled
 
-No third-party Go modules are required.
+Database drivers are provided by the Constellation `db` package (pgx for PostgreSQL), so there are no database dependencies to install by hand.
 
 ## Getting started
+
+Create a `.env` file with the database URL:
+
+```bash
+PGS_URL=postgres://user:password@host:port/dbname?sslmode=require
+```
+
+`.env` is gitignored; real environment variables take precedence over the file.
 
 Run the app:
 
 ```bash
 go run .
 ```
+
+On start the app applies every migration in `migrations/` that has not run yet (tracked in the `migrations` table) and then seeds the admin account `worksinshadow` along with all game data. If the database is unreachable the app still serves pages, but games and accounts report that they are offline.
 
 Then open <http://localhost:8000>.
 
@@ -98,6 +115,9 @@ go vet ./...
 | `GET` | `/who-said` | Who Said This Line? page |
 | `GET` | `/crossword` | Crossword page |
 | `GET` | `/word-hunt` | Word Hunt page |
+| `GET` | `/login` | Sign-in page |
+| `GET` | `/register` | Create-account page |
+| `GET` | `/account` | Account page: user info, change password, sign out |
 | `GET` | `/api/quiz?difficulty=easy` | Get a quiz question |
 | `POST` | `/api/quiz` | Check a quiz answer |
 | `GET` | `/api/one-word?difficulty=easy` | Get a One Word clue |
@@ -112,6 +132,18 @@ go vet ./...
 | `POST` | `/api/crossword` | Check a crossword grid or reveal its solution |
 | `GET` | `/api/word-hunt?difficulty=easy` | Get a word-hunt grid and clues |
 | `POST` | `/api/word-hunt` | Check found words or reveal the answers |
+| `POST` | `/api/auth/register` | Create an account with the default role and sign in |
+| `POST` | `/api/auth/login` | Sign in and receive the session cookie |
+| `POST` | `/api/auth/logout` | Sign out and clear the session cookie |
+| `GET` | `/api/auth/me` | The signed-in account |
+| `POST` | `/api/account/change-password` | Change the password after verifying the current one |
+| `POST` | `/api/admin/games/quiz` | Add a quiz question (admin) |
+| `POST` | `/api/admin/games/one-word` | Add a One Word clue (admin) |
+| `POST` | `/api/admin/games/guess-the-mistake` | Add a passage (admin) |
+| `POST` | `/api/admin/games/cap-or-scripture` | Add a Cap or Scripture round (admin) |
+| `POST` | `/api/admin/games/who-said` | Add a Who Said question (admin) |
+| `POST` | `/api/admin/games/crossword` | Add a crossword puzzle (admin) |
+| `POST` | `/api/admin/games/word-hunt` | Add a word hunt puzzle (admin) |
 
 Every GET endpoint accepts `difficulty` values `easy`, `medium`, or `hard` and returns an opaque round `id`. POST endpoints use that ID so the difficulty cannot be forged by the client.
 
@@ -188,26 +220,88 @@ Guess the Mistake POST body:
 ## Project structure
 
 ```text
-main.go                     Registers routes and embeds static assets
-lib/                        Constellation web framework and dev hot-reload server
-src/api/                    Game APIs, round building, difficulty helpers, and decks
-src/lib/passage.go          Passage texts, translations, and deliberate mistakes
-src/lib/characters.go       20-character Bible guide roster and difficulty pools
-src/lib/quiz.go             Quiz questions and choices
-src/lib/one_word.go         One Word clues and answers
-src/lib/cap_or_scripture.go Scripture and cap passages with answer choices
-src/lib/who_said.go        Who Said This Line? quotes and speakers
-src/lib/crossword.go       Crossword grids, answers, and clues
-src/lib/word_hunt.go        Word Hunt grids, hidden words, and clues
+main.go                     Registers routes, loads .env, embeds assets, runs migrations
+migrations/                 SQL schema and seed migrations (auto-applied on startup)
+src/api/                    Game APIs, round building, difficulty helpers, accounts, admin tools
+src/auth/                   Salted password hashing and session cookies
+src/lib/passage.go          Difficulty type, translation versions, and passage type
+src/lib/characters.go       Bible character type used by the guide
+src/lib/quiz.go             Quiz question type
+src/lib/one_word.go         One Word clue type and kinds
+src/lib/cap_or_scripture.go Cap or Scripture item type
+src/lib/who_said.go         Who Said question type
+src/lib/crossword.go        Crossword types and default grid sizes
+src/lib/word_hunt.go        Word Hunt types and default grid sizes
+src/store/                  Database access: loaders, inserts, users, and the migration runner
 src/web/                    Page endpoints
 src/web/components/         Server-rendered UI components and browser game scripts
 src/web/components/character.go  Shared character guide markup and sprite templates
 src/web/components/crossword.go  Crossword page and browser script
 src/web/components/word_hunt.go  Word Hunt page and browser script
 src/web/components/cap_or_scripture.go  Cap or Scripture page and browser script
-src/test/                   External tests for games and guides
+src/test/                   External tests for games, guides, accounts, and admin tools
 static/                     Embedded CSS, logo, and favicon
 ```
+
+## Accounts and game data
+
+The seeded admin account is `worksinshadow` (password `12348765` — change it after the first sign-in). Anyone can register with `POST /api/auth/register`; new accounts use the default `user` role, and only admins can add game data.
+
+Register, sign in, then change the password (the current password is always verified, and other sessions are retired):
+
+```bash
+curl -c cookies.txt -X POST http://localhost:8000/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"new-player","password":"a-long-password"}'
+
+curl -c cookies.txt -X POST http://localhost:8000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"worksinshadow","password":"12348765"}'
+
+curl -b cookies.txt -X POST http://localhost:8000/api/account/change-password \
+  -H 'Content-Type: application/json' \
+  -d '{"current_password":"12348765","new_password":"a-new-long-password"}'
+```
+
+### Adding game data
+
+Each game category has an admin endpoint whose payload mirrors the seeded data — look at `migrations/0009_seed_crossword.sql`, for example, to see the reference shape of a crossword. New data is served immediately, with no restart.
+
+Add another crossword:
+
+```bash
+curl -b cookies.txt -X POST http://localhost:8000/api/admin/games/crossword \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "id": "the-new-ark",
+    "difficulty": "easy",
+    "title": "The New Ark",
+    "reference": "Genesis 6:14",
+    "size": 3,
+    "grid": [["A", "R", "K"], ["", "", ""], ["", "", ""]],
+    "clues": [
+      {"answer": "ARK", "clue": "The great boat Noah built.", "reference": "Genesis 6:14"}
+    ]
+  }'
+```
+
+The grid uses the same cell rules as the seeded puzzles: `""` is a blocked square, `"_"` is a space divider inside a multi-word answer, and a single letter is an answer square. Grids must be square, and every two-letter-or-longer run needs a clue. The `size` field is optional and defaults to the standard grid for the difficulty (9, 11, or 15). The server rejects ids that already exist, grids whose clues do not match, and out-of-range answers with a `400` or `409` and an explanatory message.
+
+The other categories accept the same style of payload:
+
+| Endpoint | Payload fields |
+| --- | --- |
+| `/api/admin/games/quiz` | `id`, `difficulty`, `prompt`, `choices[]`, `answer` (index), `reference` |
+| `/api/admin/games/one-word` | `id`, `difficulty`, `word`, `kind` (`character`/`book`), `answer`, `aliases[]`, `reference` |
+| `/api/admin/games/guess-the-mistake` | `id`, `reference`, `texts{easy,medium,hard}`, `mistakes{difficulty:{wrongPhrase:correction}}` |
+| `/api/admin/games/cap-or-scripture` | `id`, `difficulty`, `reference`, `text`, `scripture` (bool), `choices[]`, `explanation` (caps only) |
+| `/api/admin/games/who-said` | `id`, `difficulty`, `line`, `choices[]`, `answer` (index), `reference` |
+| `/api/admin/games/crossword` | `id`, `difficulty`, `title`, `reference`, `size` (optional), `grid[][]`, `clues[{answer,clue,reference}]` |
+| `/api/admin/games/word-hunt` | `id`, `difficulty`, `title`, `size` (optional), `grid[][]`, `words[{answer,clue,reference}]` |
+
+### Migrations
+
+Schema and seed data live in `migrations/` as plain SQL files, numbered in the order they run. The app applies pending files on startup and records them in the `migrations` table, so every contributor syncs the schema by pulling the repository. Keep migration files idempotent (`CREATE TABLE IF NOT EXISTS`, `INSERT ... WHERE NOT EXISTS`) so re-running them is safe. To add data through code instead, write a new numbered file, or use the admin endpoints above.
 
 ## License
 

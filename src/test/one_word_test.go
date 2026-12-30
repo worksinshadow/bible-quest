@@ -7,16 +7,21 @@ import (
 	"strings"
 	"testing"
 
-	constellation "github.com/RyannKim327/constellation"
 	"bible-quest/src/api"
 	bible_lib "bible-quest/src/lib"
+	constellation "github.com/RyannKim327/constellation"
 )
 
 func TestOneWordData(t *testing.T) {
+	clues, err := requireStore(t).OneWordClues()
+	if err != nil {
+		t.Fatalf("load one word clues: %v", err)
+	}
+
 	counts := make(map[api.Difficulty]int)
 	seen := make(map[string]bool)
 
-	for _, clue := range bible_lib.OneWordClues {
+	for _, clue := range clues {
 		counts[clue.Difficulty]++
 		if _, ok := api.ParseDifficulty(string(clue.Difficulty)); !ok {
 			t.Errorf("%s: unknown difficulty %q", clue.ID, clue.Difficulty)

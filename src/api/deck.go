@@ -52,28 +52,3 @@ func (deck *shuffledDeck[T]) next() (T, bool) {
 	deck.last = position
 	return deck.items[position], true
 }
-
-type difficultyDecks[T any] struct {
-	mu           sync.Mutex
-	items        map[difficulty][]T
-	byDifficulty map[difficulty]*shuffledDeck[T]
-}
-
-func newDifficultyDecks[T any](items map[difficulty][]T) *difficultyDecks[T] {
-	return &difficultyDecks[T]{
-		items:        items,
-		byDifficulty: make(map[difficulty]*shuffledDeck[T]),
-	}
-}
-
-func (decks *difficultyDecks[T]) next(level difficulty) (T, bool) {
-	decks.mu.Lock()
-	deck, ok := decks.byDifficulty[level]
-	if !ok {
-		deck = newShuffledDeck(decks.items[level])
-		decks.byDifficulty[level] = deck
-	}
-	decks.mu.Unlock()
-
-	return deck.next()
-}

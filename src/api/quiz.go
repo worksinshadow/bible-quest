@@ -5,9 +5,10 @@ import (
 	"math/rand/v2"
 	"net/http"
 
+	bible_lib "bible-quest/src/lib"
+
 	constellation "github.com/RyannKim327/constellation"
 	"github.com/RyannKim327/constellation/middleware"
-	bible_lib "bible-quest/src/lib"
 )
 
 var QuizRound = constellation.Endpoint{
@@ -35,9 +36,12 @@ type quizRound struct {
 	Reference  string
 }
 
-func buildQuizRounds(level difficulty) []quizRound {
+func (round quizRound) identifier() string { return round.ID }
+
+// quizRoundsFrom converts stored questions into rounds for one difficulty.
+func quizRoundsFrom(questions []bible_lib.QuizQuestion, level difficulty) []quizRound {
 	rounds := make([]quizRound, 0)
-	for _, question := range bible_lib.QuizQuestions {
+	for _, question := range questions {
 		if question.Difficulty != level {
 			continue
 		}
@@ -55,23 +59,38 @@ func buildQuizRounds(level difficulty) []quizRound {
 	return rounds
 }
 
-var quizByDifficulty = map[difficulty][]quizRound{
-	difficultyEasy:   buildQuizRounds(difficultyEasy),
-	difficultyMedium: buildQuizRounds(difficultyMedium),
-	difficultyHard:   buildQuizRounds(difficultyHard),
+// quizRounds loads the stored questions for one difficulty.
+func quizRounds(level difficulty) ([]quizRound, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	questions, err := s.QuizQuestions()
+	if err != nil {
+		return nil, err
+	}
+	return quizRoundsFrom(questions, level), nil
 }
 
-var quizByID = func() map[string]quizRound {
-	index := make(map[string]quizRound)
-	for level, set := range quizByDifficulty {
-		for _, round := range set {
-			index[roundKey(level, round.ID)] = round
+// quizRoundByKey finds one stored round by its "difficulty/id" key.
+func quizRoundByKey(key string) (quizRound, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return quizRound{}, false
+	}
+
+	rounds, err := quizRounds(level)
+	if err != nil {
+		return quizRound{}, false
+	}
+	for _, round := range rounds {
+		if round.ID == id {
+			return round, true
 		}
 	}
-	return index
-}()
-
-var quizDecks = newDifficultyDecks(quizByDifficulty)
+	return quizRound{}, false
+}
 
 func quizRoundHandler(r *constellation.Request, w constellation.Response) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -85,14 +104,20 @@ func quizRoundHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := quizDecks.next(level)
-	if !ok {
+	rounds, err := quizRounds(level)
+	if err != nil {
+		sendDatabaseError(w, "The quiz is unreachable right now. Try again soon.")
+		return
+	}
+	if len(rounds) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
 			"message": "There are no questions for that difficulty yet.",
 		})
 		return
 	}
+
+	round := rounds[pickRound("quiz", level, rounds)]
 
 	choices := append([]string(nil), round.Choices...)
 	rand.Shuffle(len(choices), func(i, j int) {
@@ -127,7 +152,7 @@ func quizCheckHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := quizByID[payload.ID]
+	round, ok := quizRoundByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{

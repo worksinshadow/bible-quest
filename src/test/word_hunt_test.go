@@ -15,10 +15,15 @@ import (
 )
 
 func TestWordHuntData(t *testing.T) {
+	puzzles, err := requireStore(t).WordHuntPuzzles()
+	if err != nil {
+		t.Fatalf("load word hunts: %v", err)
+	}
+
 	counts := make(map[api.Difficulty]int)
 	seen := make(map[string]bool)
 
-	for _, puzzle := range bible_lib.WordHuntPuzzles {
+	for _, puzzle := range puzzles {
 		counts[puzzle.Difficulty]++
 		if _, ok := api.ParseDifficulty(string(puzzle.Difficulty)); !ok {
 			t.Errorf("%s: unknown difficulty %q", puzzle.ID, puzzle.Difficulty)
@@ -45,9 +50,14 @@ func TestWordHuntData(t *testing.T) {
 				continue
 			}
 			for c, cell := range row {
+				if cell == " " || cell == "" {
+					// Blank cells do not belong to an answer; they are filled
+					// with random letters when the round is built.
+					continue
+				}
 				runes := []rune(cell)
 				if len(runes) != 1 || !unicode.IsUpper(runes[0]) {
-					t.Errorf("%s: cell %d,%d is %q; want one uppercase letter", puzzle.ID, r, c, cell)
+					t.Errorf("%s: cell %d,%d is %q; want one uppercase letter or a blank", puzzle.ID, r, c, cell)
 				}
 			}
 		}

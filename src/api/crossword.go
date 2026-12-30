@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"unicode"
@@ -51,6 +52,8 @@ type crosswordPuzzle struct {
 	Numbers    [][]int
 	Runs       []crosswordRun
 }
+
+func (puzzle crosswordPuzzle) identifier() string { return puzzle.ID }
 
 func crosswordAnswerKey(value string) string {
 	var key strings.Builder
@@ -229,38 +232,54 @@ func buildCrossword(definition bible_lib.CrosswordPuzzle) (crosswordPuzzle, erro
 	}, nil
 }
 
-func buildCrosswordPuzzles(level difficulty) []crosswordPuzzle {
-	puzzles := make([]crosswordPuzzle, 0)
-	for _, definition := range bible_lib.CrosswordPuzzles {
+// crosswordPuzzlesBuilt loads the stored crossword definitions for one
+// difficulty and validates each grid. A definition that fails validation is
+// logged and skipped so one broken row cannot take the whole game down; the
+// admin endpoint runs the same validation before it inserts new data.
+func crosswordPuzzlesBuilt(level difficulty) ([]crosswordPuzzle, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	definitions, err := s.CrosswordPuzzles()
+	if err != nil {
+		return nil, err
+	}
+
+	puzzles := make([]crosswordPuzzle, 0, len(definitions))
+	for _, definition := range definitions {
 		if definition.Difficulty != level {
 			continue
 		}
 		puzzle, err := buildCrossword(definition)
 		if err != nil {
-			panic("crossword " + definition.ID + ": " + err.Error())
+			log.Printf("crossword %s skipped: %v", definition.ID, err)
+			continue
 		}
 		puzzles = append(puzzles, puzzle)
 	}
-	return puzzles
+	return puzzles, nil
 }
 
-var crosswordByDifficulty = map[difficulty][]crosswordPuzzle{
-	difficultyEasy:   buildCrosswordPuzzles(difficultyEasy),
-	difficultyMedium: buildCrosswordPuzzles(difficultyMedium),
-	difficultyHard:   buildCrosswordPuzzles(difficultyHard),
-}
+// crosswordPuzzleByKey finds one stored puzzle by its "difficulty/id" key.
+func crosswordPuzzleByKey(key string) (crosswordPuzzle, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return crosswordPuzzle{}, false
+	}
 
-var crosswordByID = func() map[string]crosswordPuzzle {
-	index := make(map[string]crosswordPuzzle)
-	for level, set := range crosswordByDifficulty {
-		for _, puzzle := range set {
-			index[roundKey(level, puzzle.ID)] = puzzle
+	puzzles, err := crosswordPuzzlesBuilt(level)
+	if err != nil {
+		return crosswordPuzzle{}, false
+	}
+	for _, puzzle := range puzzles {
+		if puzzle.ID == id {
+			return puzzle, true
 		}
 	}
-	return index
-}()
-
-var crosswordDecks = newDifficultyDecks(crosswordByDifficulty)
+	return crosswordPuzzle{}, false
+}
 
 func crosswordRoundHandler(r *constellation.Request, w constellation.Response) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -274,14 +293,20 @@ func crosswordRoundHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	puzzle, ok := crosswordDecks.next(level)
-	if !ok {
+	puzzles, err := crosswordPuzzlesBuilt(level)
+	if err != nil {
+		sendDatabaseError(w, "The crossword is unreachable right now. Try again soon.")
+		return
+	}
+	if len(puzzles) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
 			"message": "There are no crosswords for that difficulty yet.",
 		})
 		return
 	}
+
+	puzzle := puzzles[pickRound("crossword", level, puzzles)]
 
 	clues := make([]map[string]any, 0, len(puzzle.Runs))
 	for _, run := range puzzle.Runs {
@@ -327,7 +352,7 @@ func crosswordCheckHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	puzzle, ok := crosswordByID[payload.ID]
+	puzzle, ok := crosswordPuzzleByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{

@@ -1,9 +1,9 @@
 package web_components
 
 import (
+	bible_lib "bible-quest/src/lib"
 	constellation "github.com/RyannKim327/constellation"
 	"github.com/RyannKim327/constellation/elements"
-	bible_lib "bible-quest/src/lib"
 )
 
 const oneWordScript = `(function () {

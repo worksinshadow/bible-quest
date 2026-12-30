@@ -36,9 +36,12 @@ type whoSaidRound struct {
 	Reference  string
 }
 
-func buildWhoSaidRounds(level difficulty) []whoSaidRound {
+func (round whoSaidRound) identifier() string { return round.ID }
+
+// whoSaidRoundsFrom converts stored questions into rounds for one difficulty.
+func whoSaidRoundsFrom(questions []bible_lib.WhoSaidQuestion, level difficulty) []whoSaidRound {
 	rounds := make([]whoSaidRound, 0)
-	for _, q := range bible_lib.WhoSaidQuestions {
+	for _, q := range questions {
 		if q.Difficulty != level {
 			continue
 		}
@@ -54,23 +57,38 @@ func buildWhoSaidRounds(level difficulty) []whoSaidRound {
 	return rounds
 }
 
-var whoSaidByDifficulty = map[difficulty][]whoSaidRound{
-	difficultyEasy:   buildWhoSaidRounds(difficultyEasy),
-	difficultyMedium: buildWhoSaidRounds(difficultyMedium),
-	difficultyHard:   buildWhoSaidRounds(difficultyHard),
+// whoSaidRounds loads the stored questions for one difficulty.
+func whoSaidRounds(level difficulty) ([]whoSaidRound, error) {
+	s, err := currentStore()
+	if err != nil {
+		return nil, err
+	}
+
+	questions, err := s.WhoSaidQuestions()
+	if err != nil {
+		return nil, err
+	}
+	return whoSaidRoundsFrom(questions, level), nil
 }
 
-var whoSaidByID = func() map[string]whoSaidRound {
-	index := make(map[string]whoSaidRound)
-	for level, set := range whoSaidByDifficulty {
-		for _, round := range set {
-			index[roundKey(level, round.ID)] = round
+// whoSaidRoundByKey finds one stored round by its "difficulty/id" key.
+func whoSaidRoundByKey(key string) (whoSaidRound, bool) {
+	level, id, ok := parseRoundKey(key)
+	if !ok {
+		return whoSaidRound{}, false
+	}
+
+	rounds, err := whoSaidRounds(level)
+	if err != nil {
+		return whoSaidRound{}, false
+	}
+	for _, round := range rounds {
+		if round.ID == id {
+			return round, true
 		}
 	}
-	return index
-}()
-
-var whoSaidDecks = newDifficultyDecks(whoSaidByDifficulty)
+	return whoSaidRound{}, false
+}
 
 func whoSaidRoundHandler(r *constellation.Request, w constellation.Response) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -84,14 +102,20 @@ func whoSaidRoundHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := whoSaidDecks.next(level)
-	if !ok {
+	rounds, err := whoSaidRounds(level)
+	if err != nil {
+		sendDatabaseError(w, "Who Said This Line? is unreachable right now. Try again soon.")
+		return
+	}
+	if len(rounds) == 0 {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
 			"message": "There are no lines for that difficulty yet.",
 		})
 		return
 	}
+
+	round := rounds[pickRound("who-said", level, rounds)]
 
 	choices := append([]string(nil), round.Choices...)
 	rand.Shuffle(len(choices), func(i, j int) {
@@ -126,7 +150,7 @@ func whoSaidCheckHandler(r *constellation.Request, w constellation.Response) {
 		return
 	}
 
-	round, ok := whoSaidByID[payload.ID]
+	round, ok := whoSaidRoundByKey(payload.ID)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		middleware.SendApi(w, map[string]any{
