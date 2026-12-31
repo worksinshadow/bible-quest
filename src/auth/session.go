@@ -213,14 +213,14 @@ func IsAuthenticatedRequest(r *http.Request) bool {
 	return err == nil && user != nil
 }
 
-// IsAdminRequest reports whether the request carries a valid session for an
-// account with the admin role. It is wired into the framework's Authorized
-// permission check.
-func IsAdminRequest(r *http.Request) bool {
+// IsStaffRequest reports whether the request carries a valid session for an
+// account with the moderator or admin role. It is wired into the framework's
+// Authorized permission check, which guards the /admin page.
+func IsStaffRequest(r *http.Request) bool {
 	s := store.Default()
 	if s == nil {
 		return false
 	}
 	user, _, err := Authenticate(r, s)
-	return err == nil && user != nil && user.Role == store.RoleAdmin
+	return err == nil && user != nil && store.RoleAtLeast(user.Role, store.RoleModerator)
 }

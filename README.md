@@ -24,7 +24,8 @@ SQL migrations in `migrations/` create the schema and seed the data; the app app
 - User accounts with salted PBKDF2-HMAC-SHA256 password hashes, session cookies, and a change-password flow that verifies the current password
 - Pixel-style pages for signing in (`/login`), registering (`/register`), and managing the account (`/account`)
 - Profile points: signed-in players earn points for the first solve of every challenge (easy 10, medium 20, hard 30), shown on the account page by game and by difficulty; repeat solves never pay twice
-- Admin endpoints to add new game data for every category (for example another crossword) without touching code
+- Admin tools page (`/admin`) with forms to add new game data for every category (for example another crossword) and to edit or fix any existing entry without touching code
+- Staff roles: moderators get the game-data side of `/admin`, while only admins also get the user list with search and role changes (promote or demote between `user` and `moderator`)
 - Server-rendered landing page with links to all seven games
 - Three difficulty levels shared by every game: easy, medium, and hard
 - A randomized Bible character guide in every game whose side notes point back to the verse
@@ -118,7 +119,8 @@ go vet ./...
 | `GET` | `/word-hunt` | Word Hunt page |
 | `GET` | `/login` | Sign-in page |
 | `GET` | `/register` | Create-account page |
-| `GET` | `/account` | Account page: user info, change password, sign out |
+| `GET` | `/account` | Account page: user info, points, change password, sign out |
+| `GET` | `/admin` | Game-data tools: add or edit entries for every game (admins only) |
 | `GET` | `/api/quiz?difficulty=easy` | Get a quiz question |
 | `POST` | `/api/quiz` | Check a quiz answer |
 | `GET` | `/api/one-word?difficulty=easy` | Get a One Word clue |
@@ -139,13 +141,14 @@ go vet ./...
 | `GET` | `/api/auth/me` | The signed-in account |
 | `POST` | `/api/account/change-password` | Change the password after verifying the current one |
 | `GET` | `/api/account/scores` | The signed-in player's points by game and by difficulty |
-| `POST` | `/api/admin/games/quiz` | Add a quiz question (admin) |
-| `POST` | `/api/admin/games/one-word` | Add a One Word clue (admin) |
-| `POST` | `/api/admin/games/guess-the-mistake` | Add a passage (admin) |
-| `POST` | `/api/admin/games/cap-or-scripture` | Add a Cap or Scripture round (admin) |
-| `POST` | `/api/admin/games/who-said` | Add a Who Said question (admin) |
-| `POST` | `/api/admin/games/crossword` | Add a crossword puzzle (admin) |
-| `POST` | `/api/admin/games/word-hunt` | Add a word hunt puzzle (admin) |
+| `GET` | `/api/admin/games/<category>` | List every stored entry (staff) |
+| `POST` | `/api/admin/games/<category>` | Add an entry (staff) |
+| `PUT` | `/api/admin/games/<category>` | Update an entry by id (staff) |
+| `GET` | `/api/admin/users?search=<term>` | List accounts, optionally filtered (admin) |
+| `PUT` | `/api/admin/users/role` | Set a role: `{"username": "...", "role": "user"\|"moderator"}` (admin) |
+
+`<category>` is one of `quiz`, `one-word`, `guess-the-mistake`, `cap-or-scripture`, `who-said`, `crossword`, or `word-hunt`.
+Staff means a signed-in moderator or admin; the user endpoints are admin-only.
 
 Every GET endpoint accepts `difficulty` values `easy`, `medium`, or `hard` and returns an opaque round `id`. POST endpoints use that ID so the difficulty cannot be forged by the client.
 
@@ -247,7 +250,15 @@ static/                     Embedded CSS, logo, and favicon
 
 ## Accounts and game data
 
-The seeded admin account is `worksinshadow` (password `12348765` — change it after the first sign-in). Anyone can register with `POST /api/auth/register`; new accounts use the default `user` role, and only admins can add game data.
+The seeded admin account is `worksinshadow`. Anyone can register with `POST /api/auth/register`; new accounts use the default `user` role.
+
+| Role | Can do |
+| --- | --- |
+| `user` | Play every game, keep a profile with points, change their password |
+| `moderator` | Everything a player can, plus add and edit game data on `/admin` |
+| `admin` | Everything a moderator can, plus the user list with search and role changes |
+
+Admins hand out the `moderator` role from the Users panel on `/admin` (or `PUT /api/admin/users/role`); nobody can change their own role, and the admin role itself is only set in the seed migrations.
 
 Register, sign in, then change the password (the current password is always verified, and other sessions are retired):
 
@@ -265,9 +276,17 @@ curl -b cookies.txt -X POST http://localhost:8000/api/account/change-password \
   -d '{"current_password":"12348765","new_password":"a-new-long-password"}'
 ```
 
-### Adding game data
+### Adding and editing game data
 
-Each game category has an admin endpoint whose payload mirrors the seeded data — look at `migrations/0009_seed_crossword.sql`, for example, to see the reference shape of a crossword. New data is served immediately, with no restart.
+Staff (moderators and admins) manage game data from the `/admin` page: pick a category, see every stored entry, use the form to add a new one, or press **Edit** on an entry to fix it — updates go live immediately, with no restart. Admins additionally see a **Users** panel there to search accounts and promote or demote moderators. The page is built on the admin API, whose payloads mirror the seeded data (look at `migrations/0009_seed_crossword.sql`, for example, to see the reference shape of a crossword).
+
+| Method | Path | Action |
+| --- | --- | --- |
+| `GET` | `/api/admin/games/<category>` | List every entry |
+| `POST` | `/api/admin/games/<category>` | Add an entry |
+| `PUT` | `/api/admin/games/<category>` | Update the entry with that id |
+
+`<category>` is one of `quiz`, `one-word`, `guess-the-mistake`, `cap-or-scripture`, `who-said`, `crossword`, or `word-hunt`. Adding and updating share the same validation, so a fix can never sneak past the checks that guard new data.
 
 Add another crossword:
 
@@ -295,11 +314,13 @@ The other categories accept the same style of payload:
 | --- | --- |
 | `/api/admin/games/quiz` | `id`, `difficulty`, `prompt`, `choices[]`, `answer` (index), `reference` |
 | `/api/admin/games/one-word` | `id`, `difficulty`, `word`, `kind` (`character`/`book`), `answer`, `aliases[]`, `reference` |
-| `/api/admin/games/guess-the-mistake` | `id`, `reference`, `texts{easy,medium,hard}`, `mistakes{difficulty:{wrongPhrase:correction}}` |
+| `/api/admin/games/guess-the-mistake` | `id`, `reference`, `texts{easy,medium,hard}`, `mistakes{difficulty:{correctPhrase:wrongPhrase}}` |
 | `/api/admin/games/cap-or-scripture` | `id`, `difficulty`, `reference`, `text`, `scripture` (bool), `choices[]`, `explanation` (caps only) |
 | `/api/admin/games/who-said` | `id`, `difficulty`, `line`, `choices[]`, `answer` (index), `reference` |
 | `/api/admin/games/crossword` | `id`, `difficulty`, `title`, `reference`, `size` (optional), `grid[][]`, `clues[{answer,clue,reference}]` |
 | `/api/admin/games/word-hunt` | `id`, `difficulty`, `title`, `size` (optional), `grid[][]`, `words[{answer,clue,reference}]` |
+
+In a passage's `mistakes`, each key is the CORRECT phrase (the one found in the passage text) and each value is the WRONG phrase players see; the server rejects pairs whose correct phrase is not in that difficulty's text.
 
 ### Points
 

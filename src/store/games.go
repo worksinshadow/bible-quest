@@ -117,7 +117,9 @@ func (s *Store) fillPassageTexts(passages []bible_lib.Passage) error {
 }
 
 func (s *Store) fillPassageMistakes(passages []bible_lib.Passage) error {
-	rows, err := s.query("SELECT passage_id, difficulty, wrong, correction FROM passage_mistakes ORDER BY passage_id, difficulty, wrong")
+	// The map key is the correct phrase (found in the passage text) and the
+	// value is the wrong phrase the player sees.
+	rows, err := s.query("SELECT passage_id, difficulty, correct_phrase, wrong_phrase FROM passage_mistakes ORDER BY passage_id, difficulty, correct_phrase")
 	if err != nil {
 		return err
 	}
@@ -125,8 +127,8 @@ func (s *Store) fillPassageMistakes(passages []bible_lib.Passage) error {
 
 	byID := passagesByID(passages)
 	for rows.Next() {
-		var passageID, level, wrong, correction string
-		if err := rows.Scan(&passageID, &level, &wrong, &correction); err != nil {
+		var passageID, level, correct, wrong string
+		if err := rows.Scan(&passageID, &level, &correct, &wrong); err != nil {
 			return err
 		}
 		passage, ok := byID[passageID]
@@ -136,7 +138,7 @@ func (s *Store) fillPassageMistakes(passages []bible_lib.Passage) error {
 		if passage.Mistakes[bible_lib.Difficulty(level)] == nil {
 			passage.Mistakes[bible_lib.Difficulty(level)] = make(map[string]string)
 		}
-		passage.Mistakes[bible_lib.Difficulty(level)][wrong] = correction
+		passage.Mistakes[bible_lib.Difficulty(level)][correct] = wrong
 	}
 	return rows.Err()
 }
@@ -377,7 +379,7 @@ func (s *Store) fillWordHuntWords(puzzles []bible_lib.WordHuntPuzzle) error {
 // The Add methods below back the admin game-data endpoints. Each one inserts
 // only when the id is not taken yet and reports whether a row was written.
 
-func inserted(result sql.Result) (bool, error) {
+func rowWritten(result sql.Result) (bool, error) {
 	rows, err := result.RowsAffected()
 	if err != nil {
 		return false, err
@@ -398,7 +400,7 @@ func (s *Store) AddQuizQuestion(question bible_lib.QuizQuestion) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return inserted(result)
+	return rowWritten(result)
 }
 
 func (s *Store) AddOneWordClue(clue bible_lib.OneWordClue) (bool, error) {
@@ -414,7 +416,7 @@ func (s *Store) AddOneWordClue(clue bible_lib.OneWordClue) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return inserted(result)
+	return rowWritten(result)
 }
 
 func orEmptySlice(values []string) []string {
@@ -458,10 +460,10 @@ func (s *Store) AddPassage(passage bible_lib.Passage) (bool, error) {
 
 	for _, level := range []bible_lib.Difficulty{bible_lib.Easy, bible_lib.Medium, bible_lib.Hard} {
 		mistakes := passage.Mistakes[level]
-		for wrong, correction := range mistakes {
+		for correct, wrong := range mistakes {
 			if _, err := tx.Exec(s.rebind(`
-				INSERT INTO passage_mistakes (passage_id, difficulty, wrong, correction) VALUES (?, ?, ?, ?)
-			`), passage.ID, string(level), wrong, correction); err != nil {
+				INSERT INTO passage_mistakes (passage_id, difficulty, correct_phrase, wrong_phrase) VALUES (?, ?, ?, ?)
+			`), passage.ID, string(level), correct, wrong); err != nil {
 				return false, err
 			}
 		}
@@ -490,7 +492,7 @@ func (s *Store) AddCapOrScriptureItem(item bible_lib.CapOrScriptureItem) (bool, 
 	if err != nil {
 		return false, err
 	}
-	return inserted(result)
+	return rowWritten(result)
 }
 
 func (s *Store) AddWhoSaidQuestion(question bible_lib.WhoSaidQuestion) (bool, error) {
@@ -506,7 +508,7 @@ func (s *Store) AddWhoSaidQuestion(question bible_lib.WhoSaidQuestion) (bool, er
 	if err != nil {
 		return false, err
 	}
-	return inserted(result)
+	return rowWritten(result)
 }
 
 func (s *Store) AddCrosswordPuzzle(puzzle bible_lib.CrosswordPuzzle) (bool, error) {
@@ -529,7 +531,7 @@ func (s *Store) AddCrosswordPuzzle(puzzle bible_lib.CrosswordPuzzle) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	written, err := inserted(result)
+	written, err := rowWritten(result)
 	if err != nil {
 		return false, err
 	}
@@ -571,7 +573,7 @@ func (s *Store) AddWordHuntPuzzle(puzzle bible_lib.WordHuntPuzzle) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	written, err := inserted(result)
+	written, err := rowWritten(result)
 	if err != nil {
 		return false, err
 	}
@@ -579,6 +581,216 @@ func (s *Store) AddWordHuntPuzzle(puzzle bible_lib.WordHuntPuzzle) (bool, error)
 		return false, nil
 	}
 
+	for _, word := range puzzle.Words {
+		if _, err := tx.Exec(s.rebind(`
+			INSERT INTO word_hunt_words (puzzle_id, answer, clue, reference) VALUES (?, ?, ?, ?)
+		`), puzzle.ID, word.Answer, word.Clue, word.Reference); err != nil {
+			return false, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// The Update methods below back the admin edit forms. Each one replaces the
+// stored row (and its child rows, when a puzzle has clues or words) and
+// reports whether an entry with that id existed.
+
+func (s *Store) UpdateQuizQuestion(question bible_lib.QuizQuestion) (bool, error) {
+	choices, err := jsonText(question.Choices)
+	if err != nil {
+		return false, err
+	}
+	result, err := s.exec(`
+		UPDATE quiz_questions
+		SET difficulty = ?, prompt = ?, choices = ?, answer = ?, reference = ?
+		WHERE id = ?
+	`, string(question.Difficulty), question.Prompt, choices, question.Answer, question.Reference, question.ID)
+	if err != nil {
+		return false, err
+	}
+	return rowWritten(result)
+}
+
+func (s *Store) UpdateOneWordClue(clue bible_lib.OneWordClue) (bool, error) {
+	aliases, err := jsonText(orEmptySlice(clue.Aliases))
+	if err != nil {
+		return false, err
+	}
+	result, err := s.exec(`
+		UPDATE one_word_clues
+		SET difficulty = ?, word = ?, kind = ?, answer = ?, aliases = ?, reference = ?
+		WHERE id = ?
+	`, string(clue.Difficulty), clue.Word, clue.Kind, clue.Answer, aliases, clue.Reference, clue.ID)
+	if err != nil {
+		return false, err
+	}
+	return rowWritten(result)
+}
+
+// UpdatePassage replaces a passage, its texts, and its mistakes in one
+// transaction.
+func (s *Store) UpdatePassage(passage bible_lib.Passage) (bool, error) {
+	tx, err := s.conn.DB.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(s.rebind("UPDATE passages SET reference = ? WHERE id = ?"),
+		passage.Reference, passage.ID)
+	if err != nil {
+		return false, err
+	}
+	written, err := rowWritten(result)
+	if err != nil || !written {
+		return written, err
+	}
+
+	if _, err := tx.Exec(s.rebind("DELETE FROM passage_texts WHERE passage_id = ?"), passage.ID); err != nil {
+		return false, err
+	}
+	for _, level := range []bible_lib.Difficulty{bible_lib.Easy, bible_lib.Medium, bible_lib.Hard} {
+		text, ok := passage.Texts[level]
+		if !ok {
+			continue
+		}
+		if _, err := tx.Exec(s.rebind(`
+			INSERT INTO passage_texts (passage_id, difficulty, text) VALUES (?, ?, ?)
+		`), passage.ID, string(level), text); err != nil {
+			return false, err
+		}
+	}
+
+	if _, err := tx.Exec(s.rebind("DELETE FROM passage_mistakes WHERE passage_id = ?"), passage.ID); err != nil {
+		return false, err
+	}
+	for _, level := range []bible_lib.Difficulty{bible_lib.Easy, bible_lib.Medium, bible_lib.Hard} {
+		mistakes := passage.Mistakes[level]
+		for correct, wrong := range mistakes {
+			if _, err := tx.Exec(s.rebind(`
+				INSERT INTO passage_mistakes (passage_id, difficulty, correct_phrase, wrong_phrase) VALUES (?, ?, ?, ?)
+			`), passage.ID, string(level), correct, wrong); err != nil {
+				return false, err
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) UpdateCapOrScriptureItem(item bible_lib.CapOrScriptureItem) (bool, error) {
+	choices, err := jsonText(item.Choices)
+	if err != nil {
+		return false, err
+	}
+	scripture := 0
+	if item.Scripture {
+		scripture = 1
+	}
+	result, err := s.exec(`
+		UPDATE cap_or_scripture_items
+		SET difficulty = ?, reference = ?, text = ?, scripture = ?, choices = ?, explanation = ?
+		WHERE id = ?
+	`, string(item.Difficulty), item.Reference, item.Text, scripture, choices, item.Explanation, item.ID)
+	if err != nil {
+		return false, err
+	}
+	return rowWritten(result)
+}
+
+func (s *Store) UpdateWhoSaidQuestion(question bible_lib.WhoSaidQuestion) (bool, error) {
+	choices, err := jsonText(question.Choices)
+	if err != nil {
+		return false, err
+	}
+	result, err := s.exec(`
+		UPDATE who_said_questions
+		SET difficulty = ?, line = ?, choices = ?, answer = ?, reference = ?
+		WHERE id = ?
+	`, string(question.Difficulty), question.Line, choices, question.Answer, question.Reference, question.ID)
+	if err != nil {
+		return false, err
+	}
+	return rowWritten(result)
+}
+
+func (s *Store) UpdateCrosswordPuzzle(puzzle bible_lib.CrosswordPuzzle) (bool, error) {
+	grid, err := jsonText(puzzle.Grid)
+	if err != nil {
+		return false, err
+	}
+
+	tx, err := s.conn.DB.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(s.rebind(`
+		UPDATE crossword_puzzles
+		SET difficulty = ?, size = ?, title = ?, reference = ?, grid = ?
+		WHERE id = ?
+	`), string(puzzle.Difficulty), puzzle.Size, puzzle.Title, puzzle.Reference, grid, puzzle.ID)
+	if err != nil {
+		return false, err
+	}
+	written, err := rowWritten(result)
+	if err != nil || !written {
+		return written, err
+	}
+
+	if _, err := tx.Exec(s.rebind("DELETE FROM crossword_clues WHERE puzzle_id = ?"), puzzle.ID); err != nil {
+		return false, err
+	}
+	for _, clue := range puzzle.Clues {
+		if _, err := tx.Exec(s.rebind(`
+			INSERT INTO crossword_clues (puzzle_id, answer, clue, reference) VALUES (?, ?, ?, ?)
+		`), puzzle.ID, clue.Answer, clue.Clue, clue.Reference); err != nil {
+			return false, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Store) UpdateWordHuntPuzzle(puzzle bible_lib.WordHuntPuzzle) (bool, error) {
+	grid, err := jsonText(puzzle.Grid)
+	if err != nil {
+		return false, err
+	}
+
+	tx, err := s.conn.DB.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(s.rebind(`
+		UPDATE word_hunt_puzzles
+		SET difficulty = ?, size = ?, title = ?, grid = ?
+		WHERE id = ?
+	`), string(puzzle.Difficulty), puzzle.Size, puzzle.Title, grid, puzzle.ID)
+	if err != nil {
+		return false, err
+	}
+	written, err := rowWritten(result)
+	if err != nil || !written {
+		return written, err
+	}
+
+	if _, err := tx.Exec(s.rebind("DELETE FROM word_hunt_words WHERE puzzle_id = ?"), puzzle.ID); err != nil {
+		return false, err
+	}
 	for _, word := range puzzle.Words {
 		if _, err := tx.Exec(s.rebind(`
 			INSERT INTO word_hunt_words (puzzle_id, answer, clue, reference) VALUES (?, ?, ?, ?)

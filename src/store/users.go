@@ -3,15 +3,30 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
-// Roles stored in users.role. New accounts default to RoleUser; only
-// RoleAdmin may add game data.
+// Roles stored in users.role. New accounts default to RoleUser. Moderators
+// may manage game data; only admins may manage accounts.
 const (
-	RoleUser  = "user"
-	RoleAdmin = "admin"
+	RoleUser      = "user"
+	RoleModerator = "moderator"
+	RoleAdmin     = "admin"
 )
+
+// roleRanks orders the roles from least to most privileged. Unknown roles
+// rank lowest, so an unexpected value can never grant extra access.
+var roleRanks = map[string]int{
+	RoleUser:      0,
+	RoleModerator: 1,
+	RoleAdmin:     2,
+}
+
+// RoleAtLeast reports whether role meets or exceeds minimum.
+func RoleAtLeast(role, minimum string) bool {
+	return roleRanks[role] >= roleRanks[minimum]
+}
 
 // User is one account row.
 type User struct {
@@ -60,7 +75,7 @@ func (s *Store) AddUser(username, passwordHash, role string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return inserted(result)
+	return rowWritten(result)
 }
 
 // UpdateUserPassword replaces the password hash and bumps the token version so
@@ -97,6 +112,44 @@ func (s *Store) UpdateUserPassword(username, passwordHash string) (int, error) {
 		return 0, err
 	}
 	return tokenVersion, nil
+}
+
+// UserList returns accounts ordered by username. A non-empty search term
+// keeps only usernames containing it, matched case-insensitively.
+func (s *Store) UserList(search string) ([]User, error) {
+	query := "SELECT username, password_hash, role, token_version, created_at FROM users"
+	args := []any{}
+	if term := strings.TrimSpace(search); term != "" {
+		query += " WHERE LOWER(username) LIKE ?"
+		args = append(args, "%"+strings.ToLower(term)+"%")
+	}
+	query += " ORDER BY username"
+
+	rows, err := s.query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	users := make([]User, 0)
+	for rows.Next() {
+		var user User
+		if err := rows.Scan(&user.Username, &user.PasswordHash, &user.Role, &user.TokenVersion, &user.CreatedAt); err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+	return users, rows.Err()
+}
+
+// SetUserRole replaces an account's role and reports whether the account
+// exists. Roles are checked by the callers; this only writes.
+func (s *Store) SetUserRole(username, role string) (bool, error) {
+	result, err := s.exec("UPDATE users SET role = ? WHERE username = ?", role, username)
+	if err != nil {
+		return false, err
+	}
+	return rowWritten(result)
 }
 
 // SettingValue reads one row from app_settings.

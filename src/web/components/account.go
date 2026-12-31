@@ -20,6 +20,7 @@ const accountScript = `(function () {
   var totalSolved = document.getElementById('account-total-solved');
   var difficultyRows = document.getElementById('account-scores-difficulty');
   var gameRows = document.getElementById('account-scores-games');
+  var adminLink = document.getElementById('account-admin-link');
   if (!signedOut || !signedIn || !username || !role || !signOut || !form || !current || !next || !confirmField || !feedback) return;
   if (!totalPoints || !totalSolved || !difficultyRows || !gameRows) return;
 
@@ -74,7 +75,8 @@ const accountScript = `(function () {
 
   function showSignedIn(user) {
     username.textContent = user.username || '';
-    role.textContent = user.role === 'admin' ? 'Admin' : 'Player';
+    role.textContent = user.role === 'admin' ? 'Admin' : user.role === 'moderator' ? 'Moderator' : 'Player';
+    if (adminLink) adminLink.hidden = user.role !== 'admin' && user.role !== 'moderator';
     signedOut.hidden = true;
     signedIn.hidden = false;
     loadScores();
@@ -284,12 +286,17 @@ func Account() string {
 								authFeedback("account-feedback"),
 								elements.Hr(constellation.WebComponent{Class: "auth-divider"}),
 								elements.Div(constellation.WebComponent{
-									Class: "auth-actions",
+									Class: "auth-actions admin-actions",
 									Children: []any{
 										elements.Button(constellation.WebComponent{
 											Class:      "pixel-button",
 											Attributes: map[string]string{"id": "account-sign-out", "type": "button"},
 											Text:       "Sign out",
+										}),
+										elements.A(constellation.WebComponent{
+											Class:      "pixel-button admin-link",
+											Attributes: map[string]string{"href": "/admin", "id": "account-admin-link", "hidden": "hidden"},
+											Text:       "Admin tools",
 										}),
 									},
 								}),

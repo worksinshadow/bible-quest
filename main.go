@@ -52,7 +52,7 @@ func main() {
 	// Wire the framework's permission checks to the session cookie so future
 	// protected pages can use constellation.Authenticated / .Authorized.
 	middleware.AuthenticatedCheck = auth.IsAuthenticatedRequest
-	middleware.AuthorizedCheck = auth.IsAdminRequest
+	middleware.AuthorizedCheck = auth.IsStaffRequest
 
 	constellation.AddEndpoint(web.Index)
 	constellation.AddEndpoint(web.GuessTheMistake)
@@ -86,12 +86,29 @@ func main() {
 	constellation.AddEndpoint(api.ChangePassword)
 	constellation.AddEndpoint(api.AccountScores)
 	constellation.AddEndpoint(api.AdminAddQuiz)
+	constellation.AddEndpoint(api.AdminUpdateQuiz)
+	constellation.AddEndpoint(api.AdminListQuiz)
 	constellation.AddEndpoint(api.AdminAddOneWord)
+	constellation.AddEndpoint(api.AdminUpdateOneWord)
+	constellation.AddEndpoint(api.AdminListOneWord)
 	constellation.AddEndpoint(api.AdminAddPassage)
+	constellation.AddEndpoint(api.AdminUpdatePassage)
+	constellation.AddEndpoint(api.AdminListPassage)
 	constellation.AddEndpoint(api.AdminAddCapOrScripture)
+	constellation.AddEndpoint(api.AdminUpdateCapOrScripture)
+	constellation.AddEndpoint(api.AdminListCapOrScripture)
 	constellation.AddEndpoint(api.AdminAddWhoSaid)
+	constellation.AddEndpoint(api.AdminUpdateWhoSaid)
+	constellation.AddEndpoint(api.AdminListWhoSaid)
 	constellation.AddEndpoint(api.AdminAddCrossword)
+	constellation.AddEndpoint(api.AdminUpdateCrossword)
+	constellation.AddEndpoint(api.AdminListCrossword)
 	constellation.AddEndpoint(api.AdminAddWordHunt)
+	constellation.AddEndpoint(api.AdminUpdateWordHunt)
+	constellation.AddEndpoint(api.AdminListWordHunt)
+	constellation.AddEndpoint(api.AdminListUsers)
+	constellation.AddEndpoint(api.AdminSetUserRole)
+	constellation.AddEndpoint(web.Admin)
 
 	css, err := StaticFS.ReadFile("static/styles.css")
 	if err != nil {
