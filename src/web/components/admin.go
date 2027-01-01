@@ -176,7 +176,10 @@ const adminScript = `(function () {
         { key: 'title', label: 'Title', type: 'text', required: true },
         { key: 'reference', label: 'Reference', type: 'text', required: true },
         { key: 'size', label: 'Grid size (0 uses the difficulty default)', type: 'number' },
-        { key: 'grid', label: 'Grid (one row per line, cells separated by commas; empty is blocked, _ is a space divider)', type: 'grid', required: true },
+        {
+          key: 'grid', label: 'Grid', type: 'grid', required: true,
+          help: 'Click a cell and type a letter; the cursor moves on for you. An empty cell is a blocked square. Pick Block or _ and click or drag to paint, and press Backspace to empty a cell again.'
+        },
         { key: 'clues', label: 'Clues', type: 'cluelist', required: true }
       ],
       build: function (values) {
@@ -194,7 +197,10 @@ const adminScript = `(function () {
         { key: 'difficulty', label: 'Difficulty', type: 'select', options: DIFFICULTIES },
         { key: 'title', label: 'Title', type: 'text', required: true },
         { key: 'size', label: 'Grid size (0 uses the difficulty default)', type: 'number' },
-        { key: 'grid', label: 'Grid (one row per line, cells separated by commas; empty is a filler cell)', type: 'grid', required: true },
+        {
+          key: 'grid', label: 'Grid', type: 'grid', required: true,
+          help: 'Click a cell and type the letters of the hidden words; the cursor moves on for you. An empty cell is a filler square. Pick Blank and click or drag to mark filler cells.'
+        },
         { key: 'words', label: 'Hidden words', type: 'cluelist', required: true }
       ],
       build: function (values) {
@@ -233,6 +239,243 @@ const adminScript = `(function () {
       '<input class="auth-input" data-clue-reference="' + key + '" type="text" placeholder="Reference" value="' + escapeHTML(clue.reference) + '">' +
       '<button type="button" class="admin-remove" data-remove-clue="' + key + '" title="Remove">X</button>' +
       '</div>';
+  }
+
+  // ---------------------------------------------------------------------
+  // Grid editor for crossword and word hunt puzzles
+  // ---------------------------------------------------------------------
+
+  // Cell states: '' is an empty cell (a blocked square for crosswords, a
+  // filler square for word hunts), '_' is a crossword space divider, and a
+  // letter is an answer square. The states submit exactly as the API expects.
+  var GRID_DEFAULTS = {
+    crossword: { easy: 9, medium: 11, hard: 15 },
+    'word-hunt': { easy: 8, medium: 10, hard: 12 }
+  };
+  var MAX_GRID = 21;
+
+  var gridEditors = {};
+  var gridDrag = null;
+
+  function gridDefaultSize(category, difficulty) {
+    var defaults = GRID_DEFAULTS[category] || {};
+    return defaults[difficulty] || 0;
+  }
+
+  function effectiveGridSize(category) {
+    var size = 0;
+    var sizeInput = fields.querySelector('[data-field="size"]');
+    if (sizeInput) size = parseInt(sizeInput.value, 10) || 0;
+    if (size <= 0) {
+      var difficultySelect = fields.querySelector('[data-field="difficulty"]');
+      var difficulty = difficultySelect ? difficultySelect.value : 'easy';
+      size = gridDefaultSize(category, difficulty);
+    }
+    if (size > MAX_GRID) size = MAX_GRID;
+    return size;
+  }
+
+  // makeGridState builds editor state from a stored grid (or from older
+  // editor state when resizing), copying overlapping cells and filling the
+  // rest with the category's empty state.
+  function makeGridState(category, rows, cols, source) {
+    var state = [];
+    for (var r = 0; r < rows; r++) {
+      var row = [];
+      for (var c = 0; c < cols; c++) {
+        var raw = (Array.isArray(source) && Array.isArray(source[r])) ? source[r][c] : undefined;
+        var value = '';
+        if (raw === '_') {
+          value = category === 'crossword' ? '_' : '';
+        } else if (typeof raw === 'string' && raw.trim() !== '') {
+          value = raw.trim().toUpperCase().charAt(0);
+        }
+        row.push(value);
+      }
+      state.push(row);
+    }
+    return state;
+  }
+
+  function initGridEditor(key, category, source) {
+    var size = effectiveGridSize(category);
+    gridEditors[key] = {
+      key: key,
+      category: category,
+      size: size,
+      tool: 'letter',
+      state: makeGridState(category, size, size, source ? source.grid : null),
+      cellEls: []
+    };
+    renderGridToolbar(key);
+    renderGridCells(key);
+  }
+
+  function setupGridEditors(spec, source) {
+    gridEditors = {};
+    var category = categorySelect.value;
+    spec.fields.forEach(function (field) {
+      if (field.type === 'grid') initGridEditor(field.key, category, source);
+    });
+  }
+
+  function renderGridToolbar(key) {
+    var editor = gridEditors[key];
+    var toolbar = fields.querySelector('[data-grid-toolbar="' + key + '"]');
+    if (!editor || !toolbar) return;
+
+    var tools = editor.category === 'crossword'
+      ? [['letter', 'Letter'], ['block', 'Block'], ['divider', '_']]
+      : [['letter', 'Letter'], ['blank', 'Blank']];
+
+    toolbar.innerHTML = '';
+    tools.forEach(function (tool) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'admin-tool' + (editor.tool === tool[0] ? ' is-active' : '');
+      button.setAttribute('data-grid-tool', key);
+      button.setAttribute('data-tool-name', tool[0]);
+      button.textContent = tool[1];
+      toolbar.appendChild(button);
+    });
+  }
+
+  function renderGridCells(key) {
+    var editor = gridEditors[key];
+    var container = fields.querySelector('[data-grid-cells="' + key + '"]');
+    if (!editor || !container) return;
+
+    container.innerHTML = '';
+    container.style.setProperty('--cols', String(editor.size));
+    editor.cellEls = [];
+
+    for (var r = 0; r < editor.size; r++) {
+      var rowEls = [];
+      for (var c = 0; c < editor.size; c++) {
+        (function (row, col) {
+          var cell = document.createElement('div');
+          cell.className = 'admin-grid-cell';
+          cell.setAttribute('data-row', String(row));
+          cell.setAttribute('data-col', String(col));
+
+          var input = document.createElement('input');
+          input.className = 'admin-grid-input';
+          input.type = 'text';
+          input.maxLength = 1;
+          input.autocomplete = 'off';
+          input.autocapitalize = 'characters';
+          input.spellcheck = false;
+          input.setAttribute('inputmode', 'text');
+          input.setAttribute('aria-label', 'Row ' + (row + 1) + ', column ' + (col + 1));
+          input.addEventListener('input', function (event) { onGridInput(event, key, row, col); });
+          input.addEventListener('keydown', function (event) { onGridKeydown(event, key, row, col); });
+          cell.addEventListener('pointerdown', function (event) { onGridPointerDown(event, key, row, col); });
+
+          cell.appendChild(input);
+          container.appendChild(cell);
+          rowEls.push({ cell: cell, input: input });
+        })(r, c);
+      }
+      editor.cellEls.push(rowEls);
+    }
+
+    for (var rr = 0; rr < editor.size; rr++) {
+      for (var cc = 0; cc < editor.size; cc++) {
+        applyCellState(key, rr, cc);
+      }
+    }
+  }
+
+  function applyCellState(key, r, c) {
+    var editor = gridEditors[key];
+    if (!editor || !editor.cellEls[r] || !editor.cellEls[r][c]) return;
+
+    var value = editor.state[r][c];
+    var pair = editor.cellEls[r][c];
+    pair.cell.classList.remove('is-block', 'is-blank', 'is-divider');
+    if (value === '_') {
+      pair.cell.classList.add('is-divider');
+    } else if (value === '') {
+      pair.cell.classList.add(editor.category === 'crossword' ? 'is-block' : 'is-blank');
+    }
+    pair.input.value = (value === '_' || value === '') ? '' : value;
+  }
+
+  function setGridState(key, r, c, value) {
+    var editor = gridEditors[key];
+    if (!editor || !editor.state[r] || editor.state[r][c] === undefined) return;
+    editor.state[r][c] = value;
+    applyCellState(key, r, c);
+  }
+
+  function onGridPointerDown(event, key, r, c) {
+    var editor = gridEditors[key];
+    if (!editor || editor.tool === 'letter') return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+    var value = editor.tool === 'divider' ? '_' : '';
+    setGridState(key, r, c, value);
+    gridDrag = { key: key, value: value };
+    event.preventDefault();
+  }
+
+  function onGridInput(event, key, r, c) {
+    var editor = gridEditors[key];
+    if (!editor) return;
+
+    var input = event.target;
+    var typed = String(input.value || '').toUpperCase();
+    var letter = '';
+    for (var i = 0; i < typed.length; i++) {
+      var ch = typed.charAt(i);
+      if (ch >= 'A' && ch <= 'Z') letter = ch;
+    }
+    input.value = letter;
+
+    if (letter) {
+      editor.state[r][c] = letter;
+      applyCellState(key, r, c);
+      advanceGridFocus(key, r, c);
+    } else {
+      // Emptied cells become blocked (crossword) or filler (word hunt).
+      editor.state[r][c] = '';
+      applyCellState(key, r, c);
+    }
+  }
+
+  function onGridKeydown(event, key, r, c) {
+    // Enter must never submit the whole admin form from inside the grid.
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      advanceGridFocus(key, r, c);
+    }
+  }
+
+  function advanceGridFocus(key, r, c) {
+    var editor = gridEditors[key];
+    if (!editor) return;
+
+    var nextRow = r;
+    var nextCol = c + 1;
+    if (nextCol >= editor.size) {
+      nextRow = r + 1;
+      nextCol = 0;
+    }
+    if (nextRow >= editor.size || !editor.cellEls[nextRow] || !editor.cellEls[nextRow][nextCol]) return;
+    editor.cellEls[nextRow][nextCol].input.focus();
+  }
+
+  function rebuildGridEditor(key) {
+    var editor = gridEditors[key];
+    if (!editor) return;
+
+    var newSize = effectiveGridSize(editor.category);
+    if (newSize === editor.size) return;
+
+    var oldState = editor.state;
+    editor.size = newSize;
+    editor.state = makeGridState(editor.category, newSize, newSize, oldState);
+    renderGridCells(key);
   }
 
   function fieldHTML(spec, entry) {
@@ -284,9 +527,11 @@ const adminScript = `(function () {
           '<button type="button" class="pixel-button admin-add" data-addpair="' + escapeHTML(spec.key) + '">+ Add mistake</button></div>';
         break;
       case 'grid':
-        var text = Array.isArray(value) ? value.map(function (row) { return row.join(','); }).join('\n') : '';
-        control = '<textarea class="auth-input admin-grid" id="admin-field-' + escapeHTML(spec.key) + '" data-field="' + escapeHTML(spec.key) + '" rows="10"' + required + '>' +
-          escapeHTML(text) + '</textarea>';
+        control = '<div class="admin-grid-editor">' +
+          '<div class="admin-grid-toolbar" data-grid-toolbar="' + escapeHTML(spec.key) + '"></div>' +
+          '<div class="admin-grid-scroll"><div class="admin-grid-cells" data-grid-cells="' + escapeHTML(spec.key) + '"></div></div>' +
+          '<p class="admin-grid-help">' + escapeHTML(spec.help || '') + '</p>' +
+          '</div>';
         break;
       case 'cluelist':
         var clues = Array.isArray(value) ? value : [];
@@ -305,6 +550,7 @@ const adminScript = `(function () {
     var source = spec.prepare ? spec.prepare(entry) : entry;
     fields.innerHTML = spec.fields.map(function (field) { return fieldHTML(field, source); }).join('');
     syncAnswerSelects();
+    setupGridEditors(spec, source);
   }
 
   // syncAnswerSelects rebuilds every "correct choice" dropdown from the
@@ -385,15 +631,21 @@ const adminScript = `(function () {
         values[field.key] = pairs;
         break;
       case 'grid':
-        var gridInput = fields.querySelector('[data-field="' + field.key + '"]');
-        var raw = gridInput ? String(gridInput.value).replace(/\n+$/, '') : '';
-        var grid = raw.split('\n').map(function (line) {
-          return line.split(',').map(function (cell) { return cell.trim(); });
-        });
-        var hasCell = grid.some(function (row) {
-          return row.some(function (cell) { return cell !== ''; });
-        });
-        if (field.required && !hasCell) markMissing(field.label);
+        var gridEditor = gridEditors[field.key];
+        var grid = [];
+        var hasLetter = false;
+        if (gridEditor) {
+          for (var gr = 0; gr < gridEditor.size; gr++) {
+            var gridRow = [];
+            for (var gc = 0; gc < gridEditor.size; gc++) {
+              var cellValue = gridEditor.state[gr][gc];
+              gridRow.push(cellValue);
+              if (cellValue && cellValue !== '_') hasLetter = true;
+            }
+            grid.push(gridRow);
+          }
+        }
+        if (field.required && !hasLetter) markMissing(field.label);
         values[field.key] = grid;
         break;
       case 'cluelist':
@@ -472,6 +724,15 @@ const adminScript = `(function () {
 
   function loadEntries() {
     var category = categorySelect.value;
+
+    // Clear the previous category's rows right away so stale entries can
+    // never be edited while the new list is loading.
+    entriesList.innerHTML = '';
+    var loading = document.createElement('p');
+    loading.className = 'score-loading';
+    loading.textContent = 'Loading entries...';
+    entriesList.appendChild(loading);
+
     fetch('/api/admin/games/' + encodeURIComponent(category), { cache: 'no-store' })
       .then(function (response) {
         if (!response.ok) throw new Error('list failed');
@@ -551,11 +812,54 @@ const adminScript = `(function () {
     if (target && target.getAttribute && target.hasAttribute('data-list-item')) syncAnswerSelects();
   });
 
+  // The grid follows the size and difficulty fields; rebuilding on change
+  // keeps typed letters while the grid grows or shrinks.
+  form.addEventListener('change', function (event) {
+    var target = event.target;
+    if (!target || !target.getAttribute) return;
+    var field = target.getAttribute('data-field');
+    if (field !== 'size' && field !== 'difficulty') return;
+    Object.keys(gridEditors).forEach(rebuildGridEditor);
+  });
+
+  // Dragging with the Block, Blank, or _ tool paints the whole stroke.
+  fields.addEventListener('pointerover', function (event) {
+    if (!gridDrag) return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var cell = target.closest('.admin-grid-cell');
+    if (!cell) return;
+    var r = parseInt(cell.getAttribute('data-row'), 10);
+    var c = parseInt(cell.getAttribute('data-col'), 10);
+    if (isNaN(r) || isNaN(c)) return;
+    setGridState(gridDrag.key, r, c, gridDrag.value);
+  });
+
+  document.addEventListener('pointerup', function () {
+    gridDrag = null;
+  });
+
   form.addEventListener('click', function (event) {
     var target = event.target;
     if (!target || !target.closest) return;
     var button = target.closest('button');
     if (!button) return;
+
+    var toolKey = button.getAttribute('data-grid-tool');
+    if (toolKey) {
+      var toolEditor = gridEditors[toolKey];
+      if (toolEditor) {
+        toolEditor.tool = button.getAttribute('data-tool-name') || 'letter';
+        var toolBar = button.closest('.admin-grid-toolbar');
+        if (toolBar) {
+          toolBar.querySelectorAll('.admin-tool').forEach(function (item) {
+            item.classList.toggle('is-active', item === button);
+          });
+        }
+        if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+      }
+      return;
+    }
 
     var addList = button.getAttribute('data-add');
     var removeList = button.getAttribute('data-remove-list');

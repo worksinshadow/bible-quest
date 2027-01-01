@@ -244,7 +244,6 @@ src/web/components/character.go  Shared character guide markup and sprite templa
 src/web/components/crossword.go  Crossword page and browser script
 src/web/components/word_hunt.go  Word Hunt page and browser script
 src/web/components/cap_or_scripture.go  Cap or Scripture page and browser script
-src/test/                   External tests for games, guides, accounts, and admin tools
 static/                     Embedded CSS, logo, and favicon
 ```
 
@@ -308,6 +307,8 @@ curl -b cookies.txt -X POST http://localhost:8000/api/admin/games/crossword \
 
 The grid uses the same cell rules as the seeded puzzles: `""` is a blocked square, `"_"` is a space divider inside a multi-word answer, and a single letter is an answer square. Grids must be square, and every two-letter-or-longer run needs a clue. The `size` field is optional and defaults to the standard grid for the difficulty (9, 11, or 15). The server rejects ids that already exist, grids whose clues do not match, and out-of-range answers with a `400` or `409` and an explanatory message.
 
+On the `/admin` page you never type this grid by hand: crossword and word hunt forms render an interactive grid editor. Click a cell and type letters (the cursor advances for you), an empty cell is a blocked square for crosswords or a filler square for word hunts, and the toolbar tools — Letter, Block or Blank, and the `_` divider — paint cells with a click or a drag. The grid follows the size and difficulty fields (resizing keeps placed letters), and editing an entry loads its stored grid into the editor. The JSON API above still accepts the raw `grid[][]` shape for scripts and tools.
+
 The other categories accept the same style of payload:
 
 | Endpoint | Payload fields |
@@ -329,6 +330,13 @@ Every game's check endpoint awards points to signed-in players when a round is s
 ### Migrations
 
 Schema and seed data live in `migrations/` as plain SQL files, numbered in the order they run. The app applies pending files on startup and records them in the `migrations` table, so every contributor syncs the schema by pulling the repository. Keep migration files idempotent (`CREATE TABLE IF NOT EXISTS`, `INSERT ... WHERE NOT EXISTS`) so re-running them is safe. To add data through code instead, write a new numbered file, or use the admin endpoints above.
+
+The full schema — every table, column, and relationship drawn as Mermaid diagrams — is documented in [schema.md](schema.md).
+
+## Changelog
+
+Recent updates are summarized in [CHANGELOG.md](CHANGELOG.md), following the
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
 ## License
 
